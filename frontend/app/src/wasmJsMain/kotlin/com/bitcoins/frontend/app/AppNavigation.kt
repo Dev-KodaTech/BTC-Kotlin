@@ -37,6 +37,7 @@ import com.bitcoins.frontend.state.account.StatementViewModel
 import com.bitcoins.frontend.state.home.HomeViewModel
 import com.bitcoins.frontend.state.identity.LoginViewModel
 import com.bitcoins.frontend.state.identity.RegisterViewModel
+import com.bitcoins.frontend.state.quotation.QuoteHistoryViewModel
 import com.bitcoins.frontend.state.session.SessionState
 import com.bitcoins.frontend.state.session.SessionStore
 import com.bitcoins.frontend.state.trading.PositionViewModel
@@ -48,6 +49,7 @@ import com.bitcoins.frontend.ui.home.HomeActions
 import com.bitcoins.frontend.ui.home.HomeScreen
 import com.bitcoins.frontend.ui.identity.LoginScreen
 import com.bitcoins.frontend.ui.identity.RegisterScreen
+import com.bitcoins.frontend.ui.quotation.QuoteHistoryScreen
 import com.bitcoins.frontend.ui.trading.PositionScreen
 import com.bitcoins.frontend.ui.trading.PurchaseScreen
 import com.bitcoins.frontend.ui.trading.SaleScreen
@@ -92,6 +94,9 @@ data object PositionRoute
 
 @Serializable
 data object StatementRoute
+
+@Serializable
+data object QuoteHistoryRoute
 
 @OptIn(ExperimentalResourceApi::class)
 @Composable
@@ -161,7 +166,7 @@ private fun AppNavigation(dependencies: AppDependencies) {
 /** Tela inicial: saldo, cotação e volume do dia. */
 private fun AppDependencies.homeViewModel(): HomeViewModel = HomeViewModel(accountApi, quotationApi, tradingApi)
 
-/** Telas da área logada: início, depósito, compra, venda, posição e extrato. */
+/** Telas da área logada: início, depósito, compra, venda, posição, extrato e histórico de cotações. */
 private fun NavGraphBuilder.customerArea(
     dependencies: AppDependencies,
     navController: NavHostController,
@@ -178,6 +183,7 @@ private fun NavGraphBuilder.customerArea(
                     onGoToSale = { navController.navigate(SaleRoute) },
                     onGoToPosition = { navController.navigate(PositionRoute) },
                     onGoToStatement = { navController.navigate(StatementRoute) },
+                    onGoToQuoteHistory = { navController.navigate(QuoteHistoryRoute) },
                 ),
         )
     }
@@ -219,9 +225,23 @@ private fun NavGraphBuilder.customerArea(
             onBack = { navController.backToHome() },
         )
     }
+    consultationScreens(dependencies, navController)
+}
+
+/** Telas só de consulta da área logada: extrato e histórico de cotações. */
+private fun NavGraphBuilder.consultationScreens(
+    dependencies: AppDependencies,
+    navController: NavHostController,
+) {
     composable<StatementRoute> {
         StatementScreen(
             viewModel = viewModel { StatementViewModel(dependencies.accountApi) },
+            onBack = { navController.backToHome() },
+        )
+    }
+    composable<QuoteHistoryRoute> {
+        QuoteHistoryScreen(
+            viewModel = viewModel { QuoteHistoryViewModel(dependencies.quotationApi) },
             onBack = { navController.backToHome() },
         )
     }
@@ -231,7 +251,7 @@ private fun NavGraphBuilder.customerArea(
  * Navegação guiada pela sessão: ao entrar, sai do login ou do cadastro para o início; ao terminar
  * (expirada ou saída), volta ao login. Nos dois casos o histórico é limpo, para o "voltar" não
  * reabrir a outra área. Com a sessão ativa, as telas da área logada (início, depósito, compra,
- * venda, posição, extrato) são mantidas.
+ * venda, posição, extrato, histórico de cotações) são mantidas.
  */
 @Composable
 private fun FollowSession(

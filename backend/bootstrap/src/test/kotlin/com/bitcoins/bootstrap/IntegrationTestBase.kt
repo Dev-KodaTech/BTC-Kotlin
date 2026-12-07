@@ -18,6 +18,10 @@ import org.springframework.test.context.TestPropertySource
         "bitcoins.security.jwt-secret=$TEST_JWT_SECRET",
         // Tentativas de envio de email mais curtas que as de produção (1 s e 2 s).
         "bitcoins.notification.first-retry-delay=100ms",
+        // Sem coleta e expurgo agendados: os testes os chamam diretamente, e a coleta consumiria as
+        // respostas enfileiradas na fonte simulada.
+        "bitcoins.quotation.history.collect-cron=-",
+        "bitcoins.quotation.history.purge-cron=-",
     ],
 )
 abstract class IntegrationTestBase

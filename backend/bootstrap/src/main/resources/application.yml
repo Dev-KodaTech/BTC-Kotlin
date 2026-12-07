@@ -89,3 +89,7 @@ bitcoins:
       max-wait: 3s
       # Pausa nas chamadas à fonte após 403 ou 429, para não agravar o bloqueio.
       block-suspension: 10s
+    history:
+      # Coleta nas marcas de 10 minutos e expurgo diário, em America/Sao_Paulo (FR-044, FR-047); "-" desliga.
+      collect-cron: "0 0/10 * * * *"
+      purge-cron: "0 45 3 * * *"
