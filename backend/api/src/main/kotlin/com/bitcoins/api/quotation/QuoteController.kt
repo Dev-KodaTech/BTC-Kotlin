@@ -1,9 +1,7 @@
 package com.bitcoins.api.quotation
 
 import com.bitcoins.api.error.ErrorResponseMapper
-import com.bitcoins.api.support.ApiDateTime
 import com.bitcoins.api.support.toJsonBody
-import com.bitcoins.application.quotation.CurrentQuote
 import com.bitcoins.application.quotation.GetCurrentQuote
 import com.bitcoins.domain.shared.CustomerId
 import com.bitcoins.domain.shared.fold
@@ -33,14 +31,6 @@ class QuoteController(
                 onFailure = { error -> errors.toResponse(error).toJsonBody(ErrorResponse.serializer()) },
             )
         }
-
-    private fun CurrentQuote.toResponse(): QuoteResponse =
-        QuoteResponse(
-            buyPrice = quote.buyPrice.toPlainString(),
-            sellPrice = quote.sellPrice.toPlainString(),
-            quotedAt = ApiDateTime.format(quote.quotedAt),
-            stale = stale,
-        )
 
     private companion object {
         const val CUSTOMER_ID = "customerId"

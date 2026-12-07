@@ -262,17 +262,17 @@ tarefas de teste vêm antes da implementação e devem falhar antes de ela exist
 
 ### Tests for User Story 5 ⚠️
 
-- [ ] T110 [P] [US5] Testes unitários de `InvestmentPosition.evaluate` com os cenários 1, 2 e 3a da spec e o arredondamento `FLOOR` do percentual negativo (data-model.md seção 2.4; research.md R-16 D-1) em `backend/domain/src/test/kotlin/com/bitcoins/domain/trading/InvestmentPositionEvaluationTest.kt`
-- [ ] T160 [P] [US5] Testes do caso de uso `GetPosition` com portas falsas (investimentos abertos lidos em FIFO com `customerId`, cotação fresca, fallback com `stale`, sem cotação devolve variação e valor bruto indisponíveis, lista vazia) em `backend/application/src/test/kotlin/com/bitcoins/application/trading/GetPositionTest.kt`
-- [ ] T111 [P] [US5] Teste de contrato HTTP de `GET /investments/position` (lista vazia, ordem FIFO, `stale`, `quote: null` com campos nulos, isolamento entre clientes) em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/trading/PositionApiTest.kt`
-- [ ] T112 [P] [US5] Teste do `PositionViewModel` (lista, vazio, defasado, indisponível) em `frontend/state/src/commonTest/kotlin/com/bitcoins/frontend/state/trading/PositionViewModelTest.kt`
+- [X] T110 [P] [US5] Testes unitários de `InvestmentPosition.evaluate` com os cenários 1, 2 e 3a da spec e o arredondamento `FLOOR` do percentual negativo (data-model.md seção 2.4; research.md R-16 D-1) em `backend/domain/src/test/kotlin/com/bitcoins/domain/trading/InvestmentPositionEvaluationTest.kt`
+- [X] T160 [P] [US5] Testes do caso de uso `GetPosition` com portas falsas (investimentos abertos lidos em FIFO com `customerId`, cotação fresca, fallback com `stale`, sem cotação devolve variação e valor bruto indisponíveis, lista vazia) em `backend/application/src/test/kotlin/com/bitcoins/application/trading/GetPositionTest.kt`
+- [X] T111 [P] [US5] Teste de contrato HTTP de `GET /investments/position` (lista vazia, ordem FIFO, `stale`, `quote: null` com campos nulos, isolamento entre clientes) em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/trading/PositionApiTest.kt`
+- [X] T112 [P] [US5] Teste do `PositionViewModel` (lista, vazio, defasado, indisponível) em `frontend/state/src/commonTest/kotlin/com/bitcoins/frontend/state/trading/PositionViewModelTest.kt`
 
 ### Implementation for User Story 5
 
-- [ ] T113 [US5] Implementar `InvestmentPosition` com `evaluate` e `VariationPercent` em `backend/domain/src/main/kotlin/com/bitcoins/domain/trading/InvestmentPosition.kt` e `VariationPercent.kt`
-- [ ] T114 [US5] Implementar o caso de uso `GetPosition` (investimentos abertos em FIFO, cotação pelo caminho de telas com fallback) e a consulta `findOpenInFifoOrder(customerId)` no repositório em `backend/application/src/main/kotlin/com/bitcoins/application/trading/GetPosition.kt` e `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/persistence/trading/JpaInvestmentRepository.kt`
-- [ ] T115 [US5] Implementar os DTOs `PositionResponse` e `InvestmentResponse` e o endpoint `GET /investments/position` em `shared/src/commonMain/kotlin/com/bitcoins/shared/contracts/TradingContracts.kt` e `backend/api/src/main/kotlin/com/bitcoins/api/trading/InvestmentController.kt`
-- [ ] T116 [US5] Implementar `PositionViewModel`, a chamada em `TradingApi` e a tela de posição (lista, selo de variação, aviso de defasagem, estado vazio) em `frontend/state/src/commonMain/kotlin/com/bitcoins/frontend/state/trading/PositionViewModel.kt`, `frontend/data/src/commonMain/kotlin/com/bitcoins/frontend/data/TradingApi.kt` e `frontend/ui/src/commonMain/kotlin/com/bitcoins/frontend/ui/trading/PositionScreen.kt`
+- [X] T113 [US5] Implementar `InvestmentPosition` com `evaluate` e `VariationPercent` em `backend/domain/src/main/kotlin/com/bitcoins/domain/trading/InvestmentPosition.kt` e `VariationPercent.kt`
+- [X] T114 [US5] Implementar o caso de uso `GetPosition` (investimentos abertos em FIFO, cotação pelo caminho de telas com fallback) e a consulta `findOpenInFifoOrder(customerId)` no repositório (já existia como `findOpen(customerId)`, criada e testada em T105 com a mesma ordem FIFO; reaproveitada sem renomear) em `backend/application/src/main/kotlin/com/bitcoins/application/trading/GetPosition.kt` e `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/persistence/trading/JpaInvestmentRepository.kt`
+- [X] T115 [US5] Implementar os DTOs `PositionResponse` e `InvestmentResponse` e o endpoint `GET /investments/position` em `shared/src/commonMain/kotlin/com/bitcoins/shared/contracts/TradingContracts.kt` e `backend/api/src/main/kotlin/com/bitcoins/api/trading/InvestmentController.kt`
+- [X] T116 [US5] Implementar `PositionViewModel`, a chamada em `TradingApi` e a tela de posição (lista, selo de variação, aviso de defasagem, estado vazio) em `frontend/state/src/commonMain/kotlin/com/bitcoins/frontend/state/trading/PositionViewModel.kt`, `frontend/data/src/commonMain/kotlin/com/bitcoins/frontend/data/TradingApi.kt` e `frontend/ui/src/commonMain/kotlin/com/bitcoins/frontend/ui/trading/PositionScreen.kt`
 
 **Checkpoint**: posição visível e correta.
 

@@ -15,6 +15,9 @@ class InMemoryInvestmentRepository(
     val addedInTransaction = mutableListOf<Boolean>()
     var unavailable = false
 
+    /** Cliente de cada leitura dos investimentos abertos, na ordem das chamadas. */
+    val openReads = mutableListOf<CustomerId>()
+
     override fun add(investment: Investment): Outcome<Unit, DependencyUnavailable> {
         if (unavailable) return Outcome.Failure(DependencyUnavailable)
         investments += investment
@@ -22,14 +25,14 @@ class InMemoryInvestmentRepository(
         return Outcome.Success(Unit)
     }
 
-    override fun findOpen(customerId: CustomerId): Outcome<List<Investment>, DependencyUnavailable> =
-        if (unavailable) {
-            Outcome.Failure(DependencyUnavailable)
-        } else {
-            Outcome.Success(
-                investments
-                    .filter { it.customerId == customerId && it.status == InvestmentStatus.OPEN }
-                    .sortedBy { it.purchasedAt },
-            )
-        }
+    override fun findOpen(customerId: CustomerId): Outcome<List<Investment>, DependencyUnavailable> {
+        openReads += customerId
+        if (unavailable) return Outcome.Failure(DependencyUnavailable)
+        // Ordenação estável: na mesma data de compra, vale a ordem de gravação (a `sequence` do banco).
+        return Outcome.Success(
+            investments
+                .filter { it.customerId == customerId && it.status == InvestmentStatus.OPEN }
+                .sortedBy { it.purchasedAt },
+        )
+    }
 }

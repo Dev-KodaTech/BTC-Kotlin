@@ -6,6 +6,7 @@ import com.bitcoins.application.account.GetBalanceError
 import com.bitcoins.application.identity.LoginError
 import com.bitcoins.application.identity.RegisterCustomerError
 import com.bitcoins.application.quotation.GetCurrentQuoteError
+import com.bitcoins.application.trading.GetPositionError
 import com.bitcoins.application.trading.PurchaseError
 import com.bitcoins.domain.account.OperationAmountError
 import com.bitcoins.shared.constants.ErrorCode
@@ -105,6 +106,12 @@ class ErrorResponseMapper {
             PurchaseError.OperationInProgress -> toResponse(ErrorCode.OPERATION_IN_PROGRESS)
             PurchaseError.IdempotencyKeyReused -> toResponse(ErrorCode.IDEMPOTENCY_KEY_REUSED)
             PurchaseError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
+        }
+
+    /** Posição: só falha quando os investimentos não podem ser lidos; sem cotação, responde 200. */
+    fun toResponse(error: GetPositionError): ResponseEntity<ErrorResponse> =
+        when (error) {
+            GetPositionError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
         }
 
     fun toResponse(error: GetBalanceError): ResponseEntity<ErrorResponse> =

@@ -4,11 +4,13 @@ import com.bitcoins.application.account.AccountRepository
 import com.bitcoins.application.account.FinancialLedger
 import com.bitcoins.application.identity.CustomerRepository
 import com.bitcoins.application.notification.EventPublisher
+import com.bitcoins.application.quotation.GetCurrentQuote
 import com.bitcoins.application.quotation.QuoteProvider
 import com.bitcoins.application.shared.Clock
 import com.bitcoins.application.shared.IdempotencyStore
 import com.bitcoins.application.shared.IdempotentOperation
 import com.bitcoins.application.shared.TransactionRunner
+import com.bitcoins.application.trading.GetPosition
 import com.bitcoins.application.trading.InvestmentRepository
 import com.bitcoins.application.trading.PurchaseBitcoin
 import com.bitcoins.application.trading.PurchaseResult
@@ -21,8 +23,9 @@ import org.springframework.context.annotation.Configuration
 import org.springframework.orm.jpa.SharedEntityManagerCreator
 
 /**
- * Composição da negociação: investimentos, chave de idempotência da compra e o caso de uso de
- * compra, que recebe o [QuoteProvider] ao vivo (o portão), nunca o cache (plan.md, Cotação).
+ * Composição da negociação: investimentos, chave de idempotência da compra, o caso de uso de
+ * compra, que recebe o [QuoteProvider] ao vivo (o portão), nunca o cache, e a posição, que usa o
+ * caminho de telas ([GetCurrentQuote], com cache e fallback) (plan.md, Cotação).
  */
 @Configuration(proxyBeanMethods = false)
 class TradingConfig {
@@ -56,4 +59,10 @@ class TradingConfig {
         clock: Clock,
     ): PurchaseBitcoin =
         PurchaseBitcoin(accounts, customers, investments, ledger, events, quotes, keys, transactions, clock)
+
+    @Bean
+    fun getPosition(
+        investments: InvestmentRepository,
+        getCurrentQuote: GetCurrentQuote,
+    ): GetPosition = GetPosition(investments, getCurrentQuote)
 }

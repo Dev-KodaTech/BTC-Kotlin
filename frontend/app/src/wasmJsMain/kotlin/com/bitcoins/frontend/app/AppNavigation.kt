@@ -38,11 +38,14 @@ import com.bitcoins.frontend.state.identity.LoginViewModel
 import com.bitcoins.frontend.state.identity.RegisterViewModel
 import com.bitcoins.frontend.state.session.SessionState
 import com.bitcoins.frontend.state.session.SessionStore
+import com.bitcoins.frontend.state.trading.PositionViewModel
 import com.bitcoins.frontend.state.trading.PurchaseViewModel
 import com.bitcoins.frontend.ui.account.DepositScreen
+import com.bitcoins.frontend.ui.home.HomeActions
 import com.bitcoins.frontend.ui.home.HomeScreen
 import com.bitcoins.frontend.ui.identity.LoginScreen
 import com.bitcoins.frontend.ui.identity.RegisterScreen
+import com.bitcoins.frontend.ui.trading.PositionScreen
 import com.bitcoins.frontend.ui.trading.PurchaseScreen
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
@@ -76,6 +79,9 @@ data object DepositRoute
 
 @Serializable
 data object PurchaseRoute
+
+@Serializable
+data object PositionRoute
 
 @OptIn(ExperimentalResourceApi::class)
 @Composable
@@ -142,7 +148,7 @@ private fun AppNavigation(dependencies: AppDependencies) {
     }
 }
 
-/** Telas da área logada: início, depósito e compra. */
+/** Telas da área logada: início, depósito, compra e posição. */
 private fun NavGraphBuilder.customerArea(
     dependencies: AppDependencies,
     navController: NavHostController,
@@ -152,8 +158,12 @@ private fun NavGraphBuilder.customerArea(
         HomeScreen(
             viewModel = viewModel { HomeViewModel(dependencies.accountApi, dependencies.quotationApi) },
             customerName = customerName(),
-            onGoToDeposit = { navController.navigate(DepositRoute) },
-            onGoToPurchase = { navController.navigate(PurchaseRoute) },
+            actions =
+                HomeActions(
+                    onGoToDeposit = { navController.navigate(DepositRoute) },
+                    onGoToPurchase = { navController.navigate(PurchaseRoute) },
+                    onGoToPosition = { navController.navigate(PositionRoute) },
+                ),
         )
     }
     composable<DepositRoute> {
@@ -175,12 +185,18 @@ private fun NavGraphBuilder.customerArea(
             onBack = { navController.backToHome() },
         )
     }
+    composable<PositionRoute> {
+        PositionScreen(
+            viewModel = viewModel { PositionViewModel(dependencies.tradingApi) },
+            onBack = { navController.backToHome() },
+        )
+    }
 }
 
 /**
  * Navegação guiada pela sessão: ao entrar, sai do login ou do cadastro para o início; ao terminar
  * (expirada ou saída), volta ao login. Nos dois casos o histórico é limpo, para o "voltar" não
- * reabrir a outra área. Com a sessão ativa, as telas da área logada (início, depósito, compra) são mantidas.
+ * reabrir a outra área. Com a sessão ativa, as telas da área logada (início, depósito, compra, posição) são mantidas.
  */
 @Composable
 private fun FollowSession(

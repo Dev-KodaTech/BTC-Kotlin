@@ -1,0 +1,197 @@
+package com.bitcoins.frontend.state.trading
+
+import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.identity.apiError
+import com.bitcoins.shared.constants.ErrorCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PositionViewModelTest {
+    private val trading = FakeTradingApi()
+    private lateinit var viewModel: PositionViewModel
+
+    @BeforeTest
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        viewModel = PositionViewModel(trading)
+    }
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun refreshListsTheInvestmentsInTheOrderReceivedFormattedInPtBr() =
+        runTest {
+            viewModel.refresh()
+
+            val state = viewModel.state.value
+            assertTrue(state.loaded)
+            assertFalse(state.loading)
+            assertFalse(state.empty)
+            assertNull(state.error)
+            assertEquals(
+                listOf(
+                    PositionItem(
+                        id = FakeTradingApi.gain.id,
+                        purchasedAt = "01/01/2026 09:15",
+                        investedAmount = "R$ 500,00",
+                        purchasePrice = "R$ 500.000,00",
+                        btcQuantity = "0,00100000 BTC",
+                        variation = "+10,00%",
+                        trend = VariationTrend.GAIN,
+                        currentGrossValue = "R$ 550,00",
+                    ),
+                    PositionItem(
+                        id = FakeTradingApi.loss.id,
+                        purchasedAt = "02/01/2026 10:00",
+                        investedAmount = "R$ 1.234,56",
+                        purchasePrice = "R$ 611.111,11",
+                        btcQuantity = "0,00202000 BTC",
+                        variation = "-10,00%",
+                        trend = VariationTrend.LOSS,
+                        currentGrossValue = "R$ 1.111,00",
+                    ),
+                ),
+                state.investments,
+            )
+            assertEquals(
+                PositionValuation.Quoted(buyPrice = "R$ 550.000,00", quotedAt = "07/12/2026 14:31", stale = false),
+                state.valuation,
+            )
+        }
+
+    @Test
+    fun zeroVariationHasNoSignAndNoTrend() =
+        runTest {
+            trading.positionResult =
+                ApiResult.Success(
+                    FakeTradingApi.position.copy(
+                        investments = listOf(FakeTradingApi.gain.copy(variationPercent = "0.00")),
+                    ),
+                )
+
+            viewModel.refresh()
+
+            val item =
+                viewModel.state.value.investments
+                    .single()
+            assertEquals("0,00%", item.variation)
+            assertEquals(VariationTrend.NONE, item.trend)
+        }
+
+    @Test
+    fun noOpenInvestmentsIsShownAsEmpty() =
+        runTest {
+            trading.positionResult = ApiResult.Success(FakeTradingApi.position.copy(investments = emptyList()))
+
+            viewModel.refresh()
+
+            val state = viewModel.state.value
+            assertTrue(state.empty)
+            assertEquals(emptyList(), state.investments)
+        }
+
+    @Test
+    fun staleQuoteIsFlaggedWithTheDateOfTheQuoteUsed() =
+        runTest {
+            val stale = FakeTradingApi.position.quote!!.copy(stale = true, quotedAt = "2026-12-07T13:00:00-03:00")
+            trading.positionResult = ApiResult.Success(FakeTradingApi.position.copy(quote = stale))
+
+            viewModel.refresh()
+
+            assertEquals(
+                PositionValuation.Quoted(buyPrice = "R$ 550.000,00", quotedAt = "07/12/2026 13:00", stale = true),
+                viewModel.state.value.valuation,
+            )
+        }
+
+    @Test
+    fun withoutAnyQuoteTheValuationFieldsAreUnavailable() =
+        runTest {
+            val unvalued =
+                FakeTradingApi.position.investments.map { it.copy(variationPercent = null, currentGrossValue = null) }
+            trading.positionResult =
+                ApiResult.Success(FakeTradingApi.position.copy(quote = null, investments = unvalued))
+
+            viewModel.refresh()
+
+            val state = viewModel.state.value
+            assertEquals(PositionValuation.Unavailable, state.valuation)
+            state.investments.forEach {
+                assertNull(it.variation)
+                assertNull(it.trend)
+                assertNull(it.currentGrossValue)
+            }
+            assertEquals("R$ 500,00", state.investments.first().investedAmount)
+        }
+
+    @Test
+    fun showsLoadingWhileTheRequestIsPending() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            trading.gate = gate
+
+            viewModel.refresh()
+            assertTrue(viewModel.state.value.loading)
+
+            gate.complete(Unit)
+            assertFalse(viewModel.state.value.loading)
+            assertTrue(viewModel.state.value.loaded)
+        }
+
+    @Test
+    fun apiFailureShowsTheContractMessage() =
+        runTest {
+            trading.positionResult = apiError(ErrorCode.SERVICE_UNAVAILABLE)
+
+            viewModel.refresh()
+
+            val state = viewModel.state.value
+            assertEquals(ErrorCode.SERVICE_UNAVAILABLE.message, state.error)
+            assertFalse(state.loaded)
+            assertFalse(state.empty)
+        }
+
+    @Test
+    fun transportFailureKeepsTheLastPositionRead() =
+        runTest {
+            viewModel.refresh()
+            val loaded = viewModel.state.value.investments
+
+            trading.positionResult = ApiResult.NetworkFailure
+            viewModel.refresh()
+
+            val state = viewModel.state.value
+            assertEquals(UiMessages.NETWORK_FAILURE, state.error)
+            assertEquals(loaded, state.investments)
+        }
+
+    @Test
+    fun successfulRefreshClearsAPreviousError() =
+        runTest {
+            trading.positionResult = ApiResult.NetworkFailure
+            viewModel.refresh()
+
+            trading.positionResult = ApiResult.Success(FakeTradingApi.position)
+            viewModel.refresh()
+
+            assertNull(viewModel.state.value.error)
+            assertEquals(2, trading.positionCalls)
+        }
+}
