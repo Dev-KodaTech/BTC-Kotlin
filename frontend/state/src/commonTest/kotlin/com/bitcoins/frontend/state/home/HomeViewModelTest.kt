@@ -28,7 +28,7 @@ class HomeViewModelTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = HomeViewModel(api)
+        viewModel = HomeViewModel(api, FakeQuotationApi())
     }
 
     @AfterTest
@@ -41,7 +41,9 @@ class HomeViewModelTest {
         runTest {
             viewModel.refresh()
 
-            assertEquals(HomeUiState(loading = false, balance = "R$ 1.234,56"), viewModel.state.value)
+            assertEquals(false, viewModel.state.value.loading)
+            assertEquals("R$ 1.234,56", viewModel.state.value.balance)
+            assertNull(viewModel.state.value.error)
         }
 
     @Test
@@ -101,6 +103,8 @@ class HomeViewModelTest {
 
             viewModel.refresh()
 
-            assertEquals(HomeUiState(loading = false, balance = "R$ 0,00"), viewModel.state.value)
+            assertEquals(false, viewModel.state.value.loading)
+            assertEquals("R$ 0,00", viewModel.state.value.balance)
+            assertNull(viewModel.state.value.error)
         }
 }

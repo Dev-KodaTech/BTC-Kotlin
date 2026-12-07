@@ -5,6 +5,7 @@ import com.bitcoins.application.account.DepositError
 import com.bitcoins.application.account.GetBalanceError
 import com.bitcoins.application.identity.LoginError
 import com.bitcoins.application.identity.RegisterCustomerError
+import com.bitcoins.application.quotation.GetCurrentQuoteError
 import com.bitcoins.domain.account.OperationAmountError
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
@@ -93,6 +94,12 @@ class ErrorResponseMapper {
     fun toResponse(error: GetBalanceError): ResponseEntity<ErrorResponse> =
         when (error) {
             GetBalanceError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
+        }
+
+    /** Cotação atual: só falha quando a fonte está indisponível e não há última cotação conhecida. */
+    fun toResponse(error: GetCurrentQuoteError): ResponseEntity<ErrorResponse> =
+        when (error) {
+            GetCurrentQuoteError.QuoteUnavailable -> toResponse(ErrorCode.QUOTE_UNAVAILABLE)
         }
 
     /** Escreve a resposta de erro fora do Spring MVC (filtros de segurança). */

@@ -22,6 +22,9 @@ spring:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
+      # Redis fora do ar responde em segundos, sem prender login nem o portão da cotação.
+      timeout: 1s
+      connect-timeout: 1s
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     producer:
@@ -72,3 +75,17 @@ bitcoins:
     mail-from: ${MAIL_FROM:no-reply@exemplo.local}
     # Intervalo antes da 2ª tentativa de envio; dobra antes da 3ª (research.md R-16 D-8).
     first-retry-delay: 1s
+  quotation:
+    # Cotação corrente das telas, compartilhada entre réplicas e clientes (FR-017).
+    current-ttl: 30s
+    source:
+      base-url: ${QUOTE_SOURCE_BASE_URL:https://api.mercadobitcoin.net/api/v4}
+      # Sem User-Agent aceito a fonte responde 403; vazio usa um padrão (research.md R-12).
+      user-agent: ${QUOTE_SOURCE_USER_AGENT:}
+      connect-timeout: 1s # research.md R-16 D-11
+      read-timeout: 2s
+    live:
+      # Espera máxima de uma operação pelo voo do portão; estourada, QUOTE_UNAVAILABLE (research.md R-12).
+      max-wait: 3s
+      # Pausa nas chamadas à fonte após 403 ou 429, para não agravar o bloqueio.
+      block-suspension: 10s

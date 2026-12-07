@@ -1,24 +1,30 @@
 package com.bitcoins.frontend.ui.home
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.bitcoins.frontend.core.components.BitcoinsCard
 import com.bitcoins.frontend.core.components.ErrorNotice
 import com.bitcoins.frontend.core.components.LoadingState
 import com.bitcoins.frontend.core.components.PrimaryButton
+import com.bitcoins.frontend.core.components.StaleQuoteNotice
 import com.bitcoins.frontend.core.theme.tabular
 import com.bitcoins.frontend.state.home.HomeUiState
 import com.bitcoins.frontend.state.home.HomeViewModel
+import com.bitcoins.frontend.state.home.QuoteUiState
 import com.bitcoins.frontend.ui.FormColumn
 
 /**
- * Tela inicial (US2): cartão de saldo e acesso ao depósito. O saldo é lido de novo cada vez que a
- * tela é exibida, inclusive ao voltar de um depósito.
+ * Tela inicial: cartão de saldo, cotação atual e acesso ao depósito. Saldo e cotação são lidos de
+ * novo cada vez que a tela é exibida, inclusive ao voltar de um depósito.
  */
 @Composable
 fun HomeScreen(
@@ -55,6 +61,54 @@ private fun HomeContent(
                 state.loading -> LoadingState()
             }
         }
+        (state.quote as? QuoteUiState.Available)?.takeIf { it.stale }?.let { StaleQuoteNotice(it.quotedAt) }
+        QuoteCard(state.quote)
         PrimaryButton(text = "Depositar", onClick = onGoToDeposit)
+    }
+}
+
+/** Cotação atual: os dois preços da fonte e a data e hora da cotação (FR-016, FR-017). */
+@Composable
+private fun QuoteCard(
+    quote: QuoteUiState,
+    modifier: Modifier = Modifier,
+) {
+    BitcoinsCard(modifier = modifier) {
+        Text("Cotação do bitcoin", style = MaterialTheme.typography.titleMedium)
+        when (quote) {
+            QuoteUiState.Loading -> {
+                LoadingState()
+            }
+
+            is QuoteUiState.Unavailable -> {
+                Text(quote.message, style = MaterialTheme.typography.bodyMedium)
+            }
+
+            is QuoteUiState.Available -> {
+                PriceRow(label = "Você paga para comprar", value = quote.sellPrice)
+                PriceRow(label = "Você recebe ao vender", value = quote.buyPrice)
+                Text(
+                    "Cotação de ${quote.quotedAt}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PriceRow(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(value, style = MaterialTheme.typography.titleMedium.tabular())
     }
 }

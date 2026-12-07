@@ -29,6 +29,7 @@ import com.bitcoins.frontend.core.resources.roboto_regular
 import com.bitcoins.frontend.core.theme.BitcoinsTheme
 import com.bitcoins.frontend.data.AccountApi
 import com.bitcoins.frontend.data.IdentityApi
+import com.bitcoins.frontend.data.QuotationApi
 import com.bitcoins.frontend.state.account.DepositViewModel
 import com.bitcoins.frontend.state.home.HomeViewModel
 import com.bitcoins.frontend.state.identity.LoginViewModel
@@ -50,6 +51,7 @@ class AppDependencies(
     val sessionStore: SessionStore,
     val identityApi: IdentityApi,
     val accountApi: AccountApi,
+    val quotationApi: QuotationApi,
 )
 
 /** Rotas da aplicação; ficam no fragmento da URL do navegador (research.md R-03). */
@@ -129,7 +131,7 @@ private fun AppNavigation(dependencies: AppDependencies) {
             }
             composable<HomeRoute> {
                 HomeScreen(
-                    viewModel = viewModel { HomeViewModel(dependencies.accountApi) },
+                    viewModel = viewModel { HomeViewModel(dependencies.accountApi, dependencies.quotationApi) },
                     customerName = (session as? SessionState.Active)?.customerName.orEmpty(),
                     onGoToDeposit = { navController.navigate(DepositRoute) },
                 )
