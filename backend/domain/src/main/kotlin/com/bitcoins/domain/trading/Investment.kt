@@ -46,7 +46,41 @@ data class Investment private constructor(
     val createdAt: Instant,
     val liquidatedAt: Instant?,
 ) {
+    /**
+     * Liquidação na venda (FR-033): o investimento deixa de ser aberto em [at]. Só a
+     * [InvestmentPosition], que contém apenas investimentos abertos, a aplica.
+     */
+    internal fun liquidate(at: Instant): Investment {
+        check(status == InvestmentStatus.OPEN) { "Investimento $id já liquidado" }
+        return copy(status = InvestmentStatus.LIQUIDATED, liquidatedAt = at)
+    }
+
     companion object {
+        /**
+         * Reinvestimento da sobra de [source] na venda (FR-034): preserva a data e o preço da
+         * compra original, de modo que a ordem de liquidação futura não muda;
+         * `investedAmount = floor2(quantity × purchasePrice)`.
+         */
+        internal fun reinvest(
+            id: InvestmentId,
+            source: Investment,
+            quantity: BitcoinAmount,
+            now: Instant,
+        ): Investment =
+            Investment(
+                id = id,
+                customerId = source.customerId,
+                purchasedAt = source.purchasedAt,
+                investedAmount = quantity * source.purchasePrice,
+                purchasePrice = source.purchasePrice,
+                quantity = quantity,
+                status = InvestmentStatus.OPEN,
+                origin = InvestmentOrigin.REINVESTMENT,
+                sourceInvestmentId = source.id,
+                createdAt = now,
+                liquidatedAt = null,
+            )
+
         /**
          * Compra de bitcoin (FR-023, FR-024): `quantity = floor8(amount / quote.sellPrice)`. Se a
          * quantidade for zero, o valor não compra a menor fração e a compra é recusada.
@@ -116,8 +150,8 @@ data class Investment private constructor(
     }
 }
 
-/** O valor não compra (ou não vende) a menor fração de bitcoin, 0,00000001 BTC (FR-023). */
-data object AmountBelowMinimumFraction
+/** O valor não compra (ou não vende) a menor fração de bitcoin, 0,00000001 BTC (FR-023, FR-032). */
+data object AmountBelowMinimumFraction : LiquidationError
 
 /** Dados gravados que violam as regras de presença do investimento. */
 data object InvalidInvestment

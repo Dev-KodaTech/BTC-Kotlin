@@ -7,6 +7,8 @@ import com.bitcoins.application.shared.IdempotentOperation
 import com.bitcoins.application.shared.IdempotentRecord
 import com.bitcoins.application.shared.IdempotentRequest
 import com.bitcoins.application.trading.PurchaseResult
+import com.bitcoins.application.trading.SaleReinvestment
+import com.bitcoins.application.trading.SaleResult
 import com.bitcoins.domain.shared.BitcoinAmount
 import com.bitcoins.domain.shared.BitcoinPrice
 import com.bitcoins.domain.shared.CustomerId
@@ -14,6 +16,7 @@ import com.bitcoins.domain.shared.InvestmentId
 import com.bitcoins.domain.shared.Money
 import com.bitcoins.domain.shared.OperationId
 import com.bitcoins.domain.shared.Outcome
+import com.bitcoins.domain.trading.Redemption
 import com.bitcoins.infrastructure.InfrastructureTestBase
 import jakarta.persistence.EntityManagerFactory
 import org.springframework.beans.factory.annotation.Autowired
@@ -28,6 +31,7 @@ import java.util.UUID
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 
 class JpaIdempotencyStoreTest : InfrastructureTestBase() {
     @Autowired
@@ -112,6 +116,50 @@ class JpaIdempotencyStoreTest : InfrastructureTestBase() {
     }
 
     @Test
+    fun `grava e le o resultado da venda, com e sem reinvestimento`() {
+        val sales = JpaIdempotencyStore(entityManager, IdempotentOperation.SALE, SaleResultCodec, clock)
+        val first = UUID.fromString("5a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d")
+        val second = UUID.fromString("6b2e3d4c-5f60-4b7c-9d8e-0f1a2b3c4d5e")
+        val sale =
+            SaleResult(
+                operationId = operationId,
+                requestedAmount = money("750.00"),
+                redeemedAmount = money("750.00"),
+                soldQuantity = btc("0.00150000"),
+                price = price("500000.00"),
+                balance = money("850.00"),
+                occurredAt = now,
+                redemptions =
+                    listOf(
+                        Redemption(InvestmentId(first), btc("0.00100000"), money("500.00")),
+                        Redemption(InvestmentId(second), btc("0.00050000"), money("250.00")),
+                    ),
+                reinvestment =
+                    SaleReinvestment(
+                        investmentId = InvestmentId(UUID.fromString("7c3f4e5d-6a71-4c8d-8e9f-1a2b3c4d5e6f")),
+                        sourceInvestmentId = InvestmentId(second),
+                        quantity = btc("0.00050000"),
+                        investedAmount = money("225.00"),
+                        purchasePrice = price("450000.00"),
+                        purchasedAt = Instant.parse("2026-01-02T12:00:00Z"),
+                    ),
+            )
+        val saleRequest = IdempotentRequest(IdempotentOperation.SALE, money("750.00"))
+        val otherKey = IdempotencyKey(UUID.randomUUID())
+        val withoutReinvestment = sale.copy(reinvestment = null, redemptions = sale.redemptions.take(1))
+
+        transactions.executeWithoutResult {
+            sales.record(ana, key, saleRequest, operationId, sale)
+            sales.record(ana, otherKey, saleRequest, operationId, withoutReinvestment)
+        }
+
+        assertEquals(Outcome.Success(IdempotentRecord(saleRequest, sale)), sales.find(ana, key))
+        assertEquals(Outcome.Success(IdempotentRecord(saleRequest, withoutReinvestment)), sales.find(ana, otherKey))
+        assertEquals(Outcome.Success(IdempotentRecord(saleRequest, null)), deposits.find(ana, key))
+        assertNull(SaleResultCodec.decode(SaleResultCodec.encode(sale).replace("\"750.00\"", "\"-1\"")))
+    }
+
+    @Test
     fun `a chave so existe se a transacao da operacao for confirmada`() {
         transactions.executeWithoutResult { status ->
             deposits.record(ana, key, request, operationId, result)
@@ -136,4 +184,8 @@ class JpaIdempotencyStoreTest : InfrastructureTestBase() {
     }
 
     private fun money(raw: String): Money = (Money.of(BigDecimal(raw)) as Outcome.Success).value
+
+    private fun btc(raw: String): BitcoinAmount = (BitcoinAmount.of(BigDecimal(raw)) as Outcome.Success).value
+
+    private fun price(raw: String): BitcoinPrice = (BitcoinPrice.of(BigDecimal(raw)) as Outcome.Success).value
 }

@@ -7,13 +7,23 @@ import com.bitcoins.shared.contracts.InvestmentResponse
 import com.bitcoins.shared.contracts.PositionResponse
 import com.bitcoins.shared.contracts.PurchaseResponse
 import com.bitcoins.shared.contracts.QuoteResponse
+import com.bitcoins.shared.contracts.RedemptionResponse
+import com.bitcoins.shared.contracts.ReinvestmentResponse
+import com.bitcoins.shared.contracts.SaleResponse
 import kotlinx.coroutines.CompletableDeferred
 
-/** API de negociação falsa: registra cada compra, conta as consultas e responde o resultado definido no teste. */
+/**
+ * API de negociação falsa: registra cada compra e venda, conta as consultas e responde o resultado
+ * definido no teste.
+ */
 class FakeTradingApi : TradingApi {
     val purchaseRequests = mutableListOf<AmountRequest>()
     val purchaseKeys = mutableListOf<String>()
     var purchaseResult: ApiResult<PurchaseResponse> = ApiResult.Success(purchase)
+
+    val saleRequests = mutableListOf<AmountRequest>()
+    val saleKeys = mutableListOf<String>()
+    var saleResult: ApiResult<SaleResponse> = ApiResult.Success(sale)
 
     var positionResult: ApiResult<PositionResponse> = ApiResult.Success(position)
     var positionCalls = 0
@@ -32,6 +42,16 @@ class FakeTradingApi : TradingApi {
         return purchaseResult
     }
 
+    override suspend fun sell(
+        request: AmountRequest,
+        idempotencyKey: String,
+    ): ApiResult<SaleResponse> {
+        saleRequests += request
+        saleKeys += idempotencyKey
+        gate?.await()
+        return saleResult
+    }
+
     override suspend fun position(): ApiResult<PositionResponse> {
         positionCalls++
         gate?.await()
@@ -48,6 +68,32 @@ class FakeTradingApi : TradingApi {
                 price = "264100.00",
                 balance = "734.56",
                 occurredAt = "2026-12-07T14:30:00-03:00",
+            )
+
+        /** Venda de R$ 750,00 que liquidou dois investimentos e reinvestiu a sobra do segundo. */
+        val sale =
+            SaleResponse(
+                operationId = "4e7a1b9f-2d3c-4f60-9bac-1d2e3f4a5b6c",
+                requestedAmount = "750.00",
+                redeemedAmount = "749.98",
+                btcQuantitySold = "0.00150000",
+                price = "499999.99",
+                balance = "1984.54",
+                occurredAt = "2026-12-07T14:45:00-03:00",
+                redemptions =
+                    listOf(
+                        RedemptionResponse("5a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d", "0.00100000", "499.99"),
+                        RedemptionResponse("6b2e3d4c-5f60-4b7c-9d8e-0f1a2b3c4d5e", "0.00050000", "249.99"),
+                    ),
+                reinvestment =
+                    ReinvestmentResponse(
+                        investmentId = "7c3f4e5d-6a71-4c8d-8e9f-1a2b3c4d5e6f",
+                        sourceInvestmentId = "6b2e3d4c-5f60-4b7c-9d8e-0f1a2b3c4d5e",
+                        btcQuantity = "0.00050000",
+                        investedAmount = "225.00",
+                        purchasePrice = "450000.00",
+                        purchasedAt = "2026-01-02T10:00:00-03:00",
+                    ),
             )
 
         val gain =

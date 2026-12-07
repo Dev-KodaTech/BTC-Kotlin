@@ -8,6 +8,7 @@ import com.bitcoins.application.identity.RegisterCustomerError
 import com.bitcoins.application.quotation.GetCurrentQuoteError
 import com.bitcoins.application.trading.GetPositionError
 import com.bitcoins.application.trading.PurchaseError
+import com.bitcoins.application.trading.SaleError
 import com.bitcoins.domain.account.OperationAmountError
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
@@ -106,6 +107,18 @@ class ErrorResponseMapper {
             PurchaseError.OperationInProgress -> toResponse(ErrorCode.OPERATION_IN_PROGRESS)
             PurchaseError.IdempotencyKeyReused -> toResponse(ErrorCode.IDEMPOTENCY_KEY_REUSED)
             PurchaseError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
+        }
+
+    /** Erros da venda; `InvalidAmount`, como na compra, só ocorre se a validação Jakarta for contornada. */
+    fun toResponse(error: SaleError): ResponseEntity<ErrorResponse> =
+        when (error) {
+            is SaleError.InvalidAmount -> validationFailed(AMOUNT, error.reason.toFieldErrorCode())
+            SaleError.AmountExceedsPosition -> toResponse(ErrorCode.AMOUNT_EXCEEDS_POSITION)
+            SaleError.AmountBelowMinimumFraction -> toResponse(ErrorCode.AMOUNT_BELOW_MINIMUM_FRACTION)
+            SaleError.QuoteUnavailable -> toResponse(ErrorCode.QUOTE_UNAVAILABLE)
+            SaleError.OperationInProgress -> toResponse(ErrorCode.OPERATION_IN_PROGRESS)
+            SaleError.IdempotencyKeyReused -> toResponse(ErrorCode.IDEMPOTENCY_KEY_REUSED)
+            SaleError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
         }
 
     /** Posição: só falha quando os investimentos não podem ser lidos; sem cotação, responde 200. */

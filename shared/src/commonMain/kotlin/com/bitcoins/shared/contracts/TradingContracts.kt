@@ -29,3 +29,44 @@ data class InvestmentResponse(
     val variationPercent: String?,
     val currentGrossValue: String?,
 )
+
+/**
+ * Venda executada (`POST /investments/sales`). `redeemedAmount` é o valor efetivamente creditado e
+ * pode ser alguns centavos menor que `requestedAmount` (FR-035); `price` é o preço de compra da
+ * fonte usado em todos os resgates; `balance` é o saldo já creditado. `redemptions` traz um item
+ * por investimento liquidado, em ordem FIFO; `reinvestment` é `null` quando não sobrou bitcoin.
+ */
+@Serializable
+data class SaleResponse(
+    val operationId: String,
+    val requestedAmount: String,
+    val redeemedAmount: String,
+    val btcQuantitySold: String,
+    val price: String,
+    val balance: String,
+    val occurredAt: String,
+    val redemptions: List<RedemptionResponse>,
+    val reinvestment: ReinvestmentResponse?,
+)
+
+/** Resgate de um investimento: quantidade vendida (8 casas) e valor resgatado (2 casas). */
+@Serializable
+data class RedemptionResponse(
+    val investmentId: String,
+    val btcQuantity: String,
+    val amount: String,
+)
+
+/**
+ * Sobra de bitcoin reinvestida (FR-034): novo investimento com o preço e a data de compra do
+ * investimento de origem; `investedAmount = floor2(btcQuantity × purchasePrice)`.
+ */
+@Serializable
+data class ReinvestmentResponse(
+    val investmentId: String,
+    val sourceInvestmentId: String,
+    val btcQuantity: String,
+    val investedAmount: String,
+    val purchasePrice: String,
+    val purchasedAt: String,
+)

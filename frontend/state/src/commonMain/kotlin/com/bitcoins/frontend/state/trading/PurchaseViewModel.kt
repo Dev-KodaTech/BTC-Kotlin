@@ -8,7 +8,6 @@ import com.bitcoins.frontend.data.QuotationApi
 import com.bitcoins.frontend.data.TradingApi
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.home.QuoteUiState
-import com.bitcoins.frontend.state.home.toQuoteUiState
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
 import com.bitcoins.shared.contracts.ErrorResponse
@@ -20,7 +19,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -119,21 +117,7 @@ class PurchaseViewModel(
     }
 
     private suspend fun refreshQuote() {
-        val result = quotationApi.current()
-        val quote =
-            when (result) {
-                is ApiResult.Success -> {
-                    result.value.toQuoteUiState()
-                }
-
-                is ApiResult.ApiFailure -> {
-                    QuoteUiState.Unavailable(result.error.message)
-                }
-
-                ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
-                    QuoteUiState.Unavailable(UiMessages.transportFailure(result).orEmpty())
-                }
-            }
+        val quote = quotationApi.current().toReferenceQuote()
         mutableState.update { it.copy(quote = quote) }
     }
 
@@ -175,19 +159,13 @@ class PurchaseViewModel(
             }
         }
 
-    /** A compra pode ter sido gravada ou ainda estar em andamento: repetir exige a mesma chave. */
-    private fun ApiResult<PurchaseResponse>.isInconclusive(): Boolean =
-        this == ApiResult.NetworkFailure ||
-            this is ApiResult.UnexpectedResponse ||
-            (this is ApiResult.ApiFailure && error.code == ErrorCode.OPERATION_IN_PROGRESS)
-
     private fun PurchaseResponse.toConfirmation(): PurchaseConfirmation =
         PurchaseConfirmation(
             investedAmount = BrFormat.reais(investedAmount),
             btcQuantity = BrFormat.bitcoin(btcQuantity),
             price = BrFormat.reais(price),
             balance = BrFormat.reais(balance),
-            occurredAt = runCatching { BrFormat.dateTime(Instant.parse(occurredAt)) }.getOrDefault(occurredAt),
+            occurredAt = formatDateTime(occurredAt),
         )
 
     companion object {

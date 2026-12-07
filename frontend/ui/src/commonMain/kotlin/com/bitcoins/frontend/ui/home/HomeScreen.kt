@@ -47,6 +47,7 @@ fun HomeScreen(
 class HomeActions(
     val onGoToDeposit: () -> Unit,
     val onGoToPurchase: () -> Unit,
+    val onGoToSale: () -> Unit,
     val onGoToPosition: () -> Unit,
 )
 
@@ -72,6 +73,7 @@ private fun HomeContent(
         QuoteCard(state.quote)
         PrimaryButton(text = "Depositar", onClick = actions.onGoToDeposit)
         PrimaryButton(text = "Comprar bitcoin", onClick = actions.onGoToPurchase)
+        PrimaryButton(text = "Vender bitcoin", onClick = actions.onGoToSale)
         PrimaryButton(text = "Meus investimentos", onClick = actions.onGoToPosition)
     }
 }

@@ -5,6 +5,7 @@ import com.bitcoins.application.trading.InvestmentRepository
 import com.bitcoins.domain.shared.CustomerId
 import com.bitcoins.domain.shared.Outcome
 import com.bitcoins.domain.trading.Investment
+import com.bitcoins.domain.trading.InvestmentStatus
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceException
 import org.slf4j.LoggerFactory
@@ -20,6 +21,24 @@ class JpaInvestmentRepository(
         guarded("inserir o investimento", investment.customerId) {
             entityManager.persist(InvestmentMapper.toEntity(investment))
             // Antes do lançamento do extrato, que referencia o investimento por chave estrangeira.
+            entityManager.flush()
+        }
+
+    /**
+     * Altera só `status` e `liquidated_at`, e só de um investimento aberto do próprio cliente; a
+     * linha já está no contexto de persistência desde a leitura da posição na mesma transação.
+     */
+    override fun liquidate(investment: Investment): Outcome<Unit, DependencyUnavailable> =
+        guarded("liquidar o investimento", investment.customerId) {
+            val entity = entityManager.find(InvestmentEntity::class.java, investment.id.value)
+            check(
+                entity != null &&
+                    entity.customerId == investment.customerId.value &&
+                    entity.status == InvestmentStatus.OPEN.name &&
+                    investment.status == InvestmentStatus.LIQUIDATED,
+            ) { "Investimento ${investment.id} não pode ser liquidado" }
+            entity.status = investment.status.name
+            entity.liquidatedAt = investment.liquidatedAt
             entityManager.flush()
         }
 

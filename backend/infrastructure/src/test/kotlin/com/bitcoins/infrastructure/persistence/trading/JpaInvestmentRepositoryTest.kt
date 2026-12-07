@@ -12,6 +12,9 @@ import com.bitcoins.domain.shared.OperationId
 import com.bitcoins.domain.shared.OperationStamp
 import com.bitcoins.domain.shared.Outcome
 import com.bitcoins.domain.trading.Investment
+import com.bitcoins.domain.trading.InvestmentOrigin
+import com.bitcoins.domain.trading.InvestmentPosition
+import com.bitcoins.domain.trading.Liquidation
 import com.bitcoins.infrastructure.InfrastructureTestBase
 import com.bitcoins.infrastructure.persistence.SpringTransactionRunner
 import com.bitcoins.infrastructure.persistence.account.JpaFinancialLedger
@@ -23,6 +26,7 @@ import org.springframework.orm.jpa.SharedEntityManagerCreator
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
 import java.math.BigDecimal
+import java.sql.Timestamp
 import java.time.Instant
 import java.util.UUID
 import kotlin.test.BeforeTest
@@ -124,6 +128,66 @@ class JpaInvestmentRepositoryTest : InfrastructureTestBase() {
     }
 
     @Test
+    fun `a venda grava a liquidacao e o reinvestimento, que volta na posicao pela data original`() {
+        val first = purchase(ana, "500.00", "500000.00", morning)
+        val second = purchase(ana, "500.00", "500000.00", morning.plusSeconds(60))
+        listOf(first, second).forEach(::add)
+        val soldAt = morning.plusSeconds(3600)
+        lateinit var liquidation: Liquidation
+
+        val written =
+            transactions.inTransaction(DependencyUnavailable) {
+                val open = (investments.findOpen(ana) as Outcome.Success).value
+                liquidation = liquidate(open, "750.00", "500000.00", soldAt)
+                liquidation.liquidated
+                    .map(investments::liquidate)
+                    .firstOrNull { it is Outcome.Failure }
+                    ?: investments.add(liquidation.reinvestment!!)
+            }
+
+        assertEquals(Outcome.Success(Unit), written)
+        val reinvestment = liquidation.reinvestment!!
+        assertEquals(Outcome.Success(listOf(reinvestment)), investments.findOpen(ana))
+        assertEquals(InvestmentOrigin.REINVESTMENT, reinvestment.origin)
+        listOf(first, second).forEach {
+            val row = jdbc.queryForMap("SELECT status, liquidated_at FROM investment WHERE id = ?", it.id.value)
+            assertEquals("LIQUIDATED", row["status"])
+            assertEquals(soldAt, (row["liquidated_at"] as Timestamp).toInstant())
+        }
+    }
+
+    @Test
+    fun `liquidar de novo ou com outro cliente falha sem alterar nada`() {
+        val investment = purchase(ana, "500.00", "500000.00", morning)
+        add(investment)
+        val liquidated = liquidate(listOf(investment), "500.00", "500000.00", morning).liquidated.single()
+        val bias = purchase(bia, "500.00", "500000.00", morning)
+
+        assertEquals(
+            Outcome.Success(Unit),
+            transactions.inTransaction(DependencyUnavailable) { investments.liquidate(liquidated) },
+        )
+        assertEquals(
+            Outcome.Failure(DependencyUnavailable),
+            transactions.inTransaction(DependencyUnavailable) { investments.liquidate(liquidated) },
+        )
+        add(bias)
+        val notBias = liquidate(listOf(bias), "500.00", "500000.00", morning).liquidated.single()
+        jdbc.update("UPDATE investment SET customer_id = ? WHERE id = ?", ana.value, bias.id.value)
+        assertEquals(
+            Outcome.Failure(DependencyUnavailable),
+            transactions.inTransaction(DependencyUnavailable) { investments.liquidate(notBias) },
+        )
+        val status =
+            jdbc.queryForObject(
+                "SELECT status FROM investment WHERE id = ?",
+                String::class.java,
+                bias.id.value,
+            )
+        assertEquals("OPEN", status)
+    }
+
+    @Test
     fun `o banco recusa reinvestimento sem origem e liquidado sem data`() {
         val insert =
             "INSERT INTO investment (id, customer_id, purchased_at, invested_amount, purchase_price, quantity, " +
@@ -143,6 +207,20 @@ class JpaInvestmentRepositoryTest : InfrastructureTestBase() {
             Outcome.Success(Unit),
             transactions.inTransaction(DependencyUnavailable) { investments.add(investment) },
         )
+    }
+
+    private fun liquidate(
+        open: List<Investment>,
+        amount: String,
+        buyPrice: String,
+        at: Instant,
+    ): Liquidation {
+        val price = (BitcoinPrice.of(BigDecimal(buyPrice)) as Outcome.Success).value
+        val quote = (Quote.of(price, price, at, at) as Outcome.Success).value
+        val requested = (OperationAmount.of(BigDecimal(amount)) as Outcome.Success).value
+        val result =
+            InvestmentPosition(open).executeLiquidation(requested, quote, at) { InvestmentId(UUID.randomUUID()) }
+        return assertIs<Outcome.Success<Liquidation>>(result).value
     }
 
     private fun purchase(
