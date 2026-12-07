@@ -7,6 +7,7 @@ import com.bitcoins.application.account.GetStatementError
 import com.bitcoins.application.identity.LoginError
 import com.bitcoins.application.identity.RegisterCustomerError
 import com.bitcoins.application.quotation.GetCurrentQuoteError
+import com.bitcoins.application.trading.GetDailyVolumeError
 import com.bitcoins.application.trading.GetPositionError
 import com.bitcoins.application.trading.PurchaseError
 import com.bitcoins.application.trading.SaleError
@@ -126,6 +127,11 @@ class ErrorResponseMapper {
     fun toResponse(error: GetPositionError): ResponseEntity<ErrorResponse> =
         when (error) {
             GetPositionError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
+        }
+
+    fun toResponse(error: GetDailyVolumeError): ResponseEntity<ErrorResponse> =
+        when (error) {
+            GetDailyVolumeError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
         }
 
     /**

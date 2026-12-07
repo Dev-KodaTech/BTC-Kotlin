@@ -4,16 +4,22 @@ import com.bitcoins.application.account.FinancialLedger
 import com.bitcoins.application.account.LedgerPage
 import com.bitcoins.application.account.StatementPageRequest
 import com.bitcoins.application.shared.DependencyUnavailable
+import com.bitcoins.application.trading.DailyVolumeReader
 import com.bitcoins.domain.account.LedgerEntry
+import com.bitcoins.domain.account.LedgerEntryType
 import com.bitcoins.domain.account.StatementPeriod
+import com.bitcoins.domain.shared.BitcoinAmount
 import com.bitcoins.domain.shared.CustomerId
 import com.bitcoins.domain.shared.Outcome
+import com.bitcoins.domain.trading.DailyVolume
+import com.bitcoins.domain.trading.TradingDay
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EntityManager
 import jakarta.persistence.Id
 import jakarta.persistence.PersistenceException
 import jakarta.persistence.Table
+import jakarta.persistence.Tuple
 import jakarta.persistence.TypedQuery
 import org.hibernate.annotations.Immutable
 import org.slf4j.LoggerFactory
@@ -74,11 +80,14 @@ class LedgerEntryEntity(
 
 /**
  * Extrato sobre JPA: somente inserção e leitura (data-model.md seção 2.5). A leitura paginada filtra
- * pelo `customerId` (FR-009) e usa o índice `(customer_id, occurred_at DESC, sequence DESC)`.
+ * pelo `customerId` (FR-009) e usa o índice `(customer_id, occurred_at DESC, sequence DESC)`. O volume
+ * do dia é a única consulta sem `customerId` (FR-010; data-model.md seção 2.7): devolve só totais e usa
+ * o índice parcial `ix_ledger_entry_daily_volume`.
  */
 class JpaFinancialLedger(
     private val entityManager: EntityManager,
-) : FinancialLedger {
+) : FinancialLedger,
+    DailyVolumeReader {
     private val logger = LoggerFactory.getLogger(javaClass)
 
     override fun append(entry: LedgerEntry): Outcome<Unit, DependencyUnavailable> =
@@ -110,6 +119,39 @@ class JpaFinancialLedger(
         } catch (exception: IllegalStateException) {
             readFailed(customerId, exception)
         }
+
+    override fun volumeOf(day: TradingDay): Outcome<DailyVolume, DependencyUnavailable> =
+        try {
+            val totals =
+                entityManager
+                    .createQuery(VOLUME_QUERY, Tuple::class.java)
+                    .setParameter("start", day.start)
+                    .setParameter("end", day.end)
+                    .resultList
+                    .associate { it.get(0, String::class.java) to it.get(1, BigDecimal::class.java) }
+            val bought = total(totals, LedgerEntryType.PURCHASE)
+            Outcome.Success(DailyVolume(day, bought, total(totals, LedgerEntryType.REDEMPTION)))
+        } catch (exception: PersistenceException) {
+            volumeFailed(day, exception)
+        } catch (exception: DataAccessException) {
+            volumeFailed(day, exception)
+        } catch (exception: IllegalStateException) {
+            volumeFailed(day, exception)
+        }
+
+    /** Soma de um tipo; ausente quando o dia não tem lançamentos dele. */
+    private fun total(
+        totals: Map<String, BigDecimal?>,
+        type: LedgerEntryType,
+    ): BitcoinAmount {
+        val sum = totals[type.name] ?: return BitcoinAmount.ZERO
+        return when (val amount = BitcoinAmount.of(sum)) {
+            is Outcome.Success -> amount.value
+
+            // As CHECK do banco impedem: quantidade negativa ou com mais de 8 casas é dado inconsistente.
+            is Outcome.Failure -> error("Soma inválida de ${type.name}: ${amount.error}")
+        }
+    }
 
     private fun count(
         customerId: CustomerId,
@@ -159,6 +201,14 @@ class JpaFinancialLedger(
         return Outcome.Failure(DependencyUnavailable)
     }
 
+    private fun volumeFailed(
+        day: TradingDay,
+        exception: RuntimeException,
+    ): Outcome<DailyVolume, DependencyUnavailable> {
+        logger.error("Falha ao ler o volume do dia {}", day.date, exception)
+        return Outcome.Failure(DependencyUnavailable)
+    }
+
     private fun readFailed(
         customerId: CustomerId,
         exception: RuntimeException,
@@ -167,3 +217,13 @@ class JpaFinancialLedger(
         return Outcome.Failure(DependencyUnavailable)
     }
 }
+
+/**
+ * Volume do dia: só `PURCHASE` e `REDEMPTION`, pois `REINVESTMENT` não é compra (FR-043). Os tipos vão
+ * literais, e não como parâmetro, para o planejador casar a consulta com o predicado do índice parcial
+ * `ix_ledger_entry_daily_volume`.
+ */
+private const val VOLUME_QUERY =
+    "SELECT e.type, SUM(e.btcQuantity) FROM LedgerEntryEntity e " +
+        "WHERE e.type IN ('PURCHASE', 'REDEMPTION') AND e.occurredAt >= :start AND e.occurredAt < :end " +
+        "GROUP BY e.type"

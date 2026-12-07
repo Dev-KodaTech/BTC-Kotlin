@@ -10,6 +10,8 @@ import com.bitcoins.application.shared.Clock
 import com.bitcoins.application.shared.IdempotencyStore
 import com.bitcoins.application.shared.IdempotentOperation
 import com.bitcoins.application.shared.TransactionRunner
+import com.bitcoins.application.trading.DailyVolumeReader
+import com.bitcoins.application.trading.GetDailyVolume
 import com.bitcoins.application.trading.GetPosition
 import com.bitcoins.application.trading.InvestmentRepository
 import com.bitcoins.application.trading.PurchaseBitcoin
@@ -28,7 +30,9 @@ import org.springframework.orm.jpa.SharedEntityManagerCreator
 /**
  * Composição da negociação: investimentos, chaves de idempotência da compra e da venda, os casos
  * de uso de compra e de venda, que recebem o [QuoteProvider] ao vivo (o portão), nunca o cache, e a
- * posição, que usa o caminho de telas ([GetCurrentQuote], com cache e fallback) (plan.md, Cotação).
+ * posição, que usa o caminho de telas ([GetCurrentQuote], com cache e fallback) (plan.md, Cotação), e
+ * o volume do dia, lido do extrato pela única consulta sem `customerId` (FR-010); o [DailyVolumeReader]
+ * é o mesmo bean do extrato (`AccountConfig.financialLedger`).
  */
 @Configuration(proxyBeanMethods = false)
 class TradingConfig {
@@ -94,4 +98,10 @@ class TradingConfig {
         investments: InvestmentRepository,
         getCurrentQuote: GetCurrentQuote,
     ): GetPosition = GetPosition(investments, getCurrentQuote)
+
+    @Bean
+    fun getDailyVolume(
+        volumes: DailyVolumeReader,
+        clock: Clock,
+    ): GetDailyVolume = GetDailyVolume(volumes, clock)
 }

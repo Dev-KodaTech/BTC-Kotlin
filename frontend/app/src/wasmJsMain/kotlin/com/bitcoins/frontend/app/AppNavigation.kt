@@ -158,6 +158,9 @@ private fun AppNavigation(dependencies: AppDependencies) {
     }
 }
 
+/** Tela inicial: saldo, cotação e volume do dia. */
+private fun AppDependencies.homeViewModel(): HomeViewModel = HomeViewModel(accountApi, quotationApi, tradingApi)
+
 /** Telas da área logada: início, depósito, compra, venda, posição e extrato. */
 private fun NavGraphBuilder.customerArea(
     dependencies: AppDependencies,
@@ -166,7 +169,7 @@ private fun NavGraphBuilder.customerArea(
 ) {
     composable<HomeRoute> {
         HomeScreen(
-            viewModel = viewModel { HomeViewModel(dependencies.accountApi, dependencies.quotationApi) },
+            viewModel = viewModel { dependencies.homeViewModel() },
             customerName = customerName(),
             actions =
                 HomeActions(

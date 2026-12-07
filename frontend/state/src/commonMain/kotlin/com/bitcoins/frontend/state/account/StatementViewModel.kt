@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.bitcoins.frontend.data.AccountApi
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.brDate
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.LedgerEntryResponse
 import com.bitcoins.shared.contracts.MovementType
@@ -211,10 +212,4 @@ class StatementViewModel(
         const val FROM = "from"
         const val TO = "to"
     }
-}
-
-/** `"2026-12-07"` → `"07/12/2026"`; a data já foi validada no formato `AAAA-MM-DD`. */
-private fun brDate(iso: String): String {
-    val (year, month, day) = iso.split('-')
-    return "$day/$month/$year"
 }

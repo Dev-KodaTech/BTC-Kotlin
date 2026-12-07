@@ -20,11 +20,13 @@ import com.bitcoins.frontend.core.theme.tabular
 import com.bitcoins.frontend.state.home.HomeUiState
 import com.bitcoins.frontend.state.home.HomeViewModel
 import com.bitcoins.frontend.state.home.QuoteUiState
+import com.bitcoins.frontend.state.home.VolumeUiState
 import com.bitcoins.frontend.ui.FormColumn
 
 /**
- * Tela inicial: cartão de saldo, cotação atual e acesso ao depósito, à compra e à posição. Saldo e cotação são lidos de
- * novo cada vez que a tela é exibida, inclusive ao voltar de um depósito.
+ * Tela inicial: cartão de saldo, cotação atual, volume do dia na plataforma e acesso ao depósito, à compra, à venda, à
+ * posição e ao extrato. Saldo, cotação e volume são lidos de novo cada vez que a tela é exibida, inclusive ao voltar de
+ * uma operação.
  */
 @Composable
 fun HomeScreen(
@@ -72,6 +74,7 @@ private fun HomeContent(
         }
         (state.quote as? QuoteUiState.Available)?.takeIf { it.stale }?.let { StaleQuoteNotice(it.quotedAt) }
         QuoteCard(state.quote)
+        VolumeCard(state.volume)
         PrimaryButton(text = "Depositar", onClick = actions.onGoToDeposit)
         PrimaryButton(text = "Comprar bitcoin", onClick = actions.onGoToPurchase)
         PrimaryButton(text = "Vender bitcoin", onClick = actions.onGoToSale)
@@ -102,6 +105,36 @@ private fun QuoteCard(
                 PriceRow(label = "Você recebe ao vender", value = quote.buyPrice)
                 Text(
                     "Cotação de ${quote.quotedAt}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** Volume do dia: total comprado e vendido por todos os clientes no dia corrente (FR-041 a FR-043). */
+@Composable
+private fun VolumeCard(
+    volume: VolumeUiState,
+    modifier: Modifier = Modifier,
+) {
+    BitcoinsCard(modifier = modifier) {
+        Text("Volume do dia na plataforma", style = MaterialTheme.typography.titleMedium)
+        when (volume) {
+            VolumeUiState.Loading -> {
+                LoadingState()
+            }
+
+            is VolumeUiState.Unavailable -> {
+                Text(volume.message, style = MaterialTheme.typography.bodyMedium)
+            }
+
+            is VolumeUiState.Available -> {
+                PriceRow(label = "Total comprado", value = volume.bought)
+                PriceRow(label = "Total vendido", value = volume.sold)
+                Text(
+                    "Operações de ${volume.date}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

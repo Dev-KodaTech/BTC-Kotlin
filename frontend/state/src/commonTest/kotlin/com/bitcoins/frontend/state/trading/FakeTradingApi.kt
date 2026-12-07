@@ -3,6 +3,7 @@ package com.bitcoins.frontend.state.trading
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.TradingApi
 import com.bitcoins.shared.contracts.AmountRequest
+import com.bitcoins.shared.contracts.DailyVolumeResponse
 import com.bitcoins.shared.contracts.InvestmentResponse
 import com.bitcoins.shared.contracts.PositionResponse
 import com.bitcoins.shared.contracts.PurchaseResponse
@@ -13,8 +14,8 @@ import com.bitcoins.shared.contracts.SaleResponse
 import kotlinx.coroutines.CompletableDeferred
 
 /**
- * API de negociação falsa: registra cada compra e venda, conta as consultas e responde o resultado
- * definido no teste.
+ * API de negociação falsa: registra cada compra e venda, conta as consultas (posição e volume do
+ * dia) e responde o resultado definido no teste.
  */
 class FakeTradingApi : TradingApi {
     val purchaseRequests = mutableListOf<AmountRequest>()
@@ -27,6 +28,10 @@ class FakeTradingApi : TradingApi {
 
     var positionResult: ApiResult<PositionResponse> = ApiResult.Success(position)
     var positionCalls = 0
+        private set
+
+    var dailyVolumeResult: ApiResult<DailyVolumeResponse> = ApiResult.Success(dailyVolume)
+    var dailyVolumeCalls = 0
         private set
 
     /** Quando definido, a chamada só responde depois de completado (para ver o estado de envio). */
@@ -58,7 +63,15 @@ class FakeTradingApi : TradingApi {
         return positionResult
     }
 
+    override suspend fun dailyVolume(): ApiResult<DailyVolumeResponse> {
+        dailyVolumeCalls++
+        gate?.await()
+        return dailyVolumeResult
+    }
+
     companion object {
+        val dailyVolume = DailyVolumeResponse(date = "2026-12-07", boughtBtc = "0.00300000", soldBtc = "0.00050000")
+
         val purchase =
             PurchaseResponse(
                 operationId = "3d6f0a8e-1c2b-4e5f-8a9b-0c1d2e3f4a5b",

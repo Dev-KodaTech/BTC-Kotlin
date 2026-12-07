@@ -70,3 +70,15 @@ data class ReinvestmentResponse(
     val purchasePrice: String,
     val purchasedAt: String,
 )
+
+/**
+ * Volume do dia na plataforma inteira (`GET /market/daily-volume`; FR-041 a FR-043). `date` é o dia
+ * civil corrente em America/Sao_Paulo (`AAAA-MM-DD`); `boughtBtc` e `soldBtc` com 8 casas. O
+ * reinvestimento de uma venda parcial não conta como compra.
+ */
+@Serializable
+data class DailyVolumeResponse(
+    val date: String,
+    val boughtBtc: String,
+    val soldBtc: String,
+)

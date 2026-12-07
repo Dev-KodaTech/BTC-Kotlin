@@ -14,6 +14,8 @@ import com.bitcoins.domain.shared.Money
 import com.bitcoins.domain.shared.OperationId
 import com.bitcoins.domain.shared.OperationStamp
 import com.bitcoins.domain.shared.Outcome
+import com.bitcoins.domain.trading.DailyVolume
+import com.bitcoins.domain.trading.TradingDay
 import com.bitcoins.infrastructure.InfrastructureTestBase
 import jakarta.persistence.EntityManagerFactory
 import org.springframework.beans.factory.annotation.Autowired
@@ -31,7 +33,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
-/** Leitura paginada do extrato (data-model.md seção 2.5; T128). */
+/** Leitura paginada do extrato (data-model.md seção 2.5; T128) e volume do dia (seção 2.7; T133). */
 class JpaFinancialLedgerTest : InfrastructureTestBase() {
     @Autowired
     private lateinit var entityManagerFactory: EntityManagerFactory
@@ -131,6 +133,51 @@ class JpaFinancialLedgerTest : InfrastructureTestBase() {
         assertEquals(LedgerPage(entries.drop(20), 25), second)
         assertEquals(LedgerPage(emptyList(), 25), beyond)
         assertEquals(1, success(ledger.findPage(bia, all, firstPage)).totalItems)
+    }
+
+    @Test
+    fun `volume do dia soma compras e resgates de todos os clientes no dia civil de Sao Paulo`() {
+        val investment = insertInvestment(ana)
+        val ofBia = insertInvestment(bia)
+        val day = TradingDay(LocalDate.parse("2026-12-01"))
+        // Fora do dia: um segundo antes do início e exatamente no fim exclusivo.
+        append(bitcoinEntry(ana, "PURCHASE", "0.00900000", "2026-12-01T02:59:59Z", investment))
+        append(bitcoinEntry(ana, "REDEMPTION", "0.00900000", "2026-12-02T03:00:00Z", investment))
+        // No dia: compras e resgate de dois clientes; reinvestimento e depósito não contam.
+        append(bitcoinEntry(ana, "PURCHASE", "0.00100000", "2026-12-01T03:00:00Z", investment))
+        append(bitcoinEntry(bia, "PURCHASE", "0.00200000", "2026-12-01T15:00:00Z", ofBia))
+        append(bitcoinEntry(bia, "REDEMPTION", "0.00050000", "2026-12-02T02:59:59.999999Z", ofBia))
+        append(bitcoinEntry(bia, "REINVESTMENT", "0.00070000", "2026-12-01T16:00:00Z", ofBia))
+        depositAt(ana, "2026-12-01T12:00:00Z")
+
+        val volume = (ledger.volumeOf(day) as Outcome.Success).value
+
+        assertEquals(DailyVolume(day, btc("0.00300000"), btc("0.00050000")), volume)
+        assertEquals("0.00300000", volume.bought.toPlainString())
+    }
+
+    @Test
+    fun `volume do dia sem operacoes e zero`() {
+        val day = TradingDay(LocalDate.parse("2026-12-01"))
+        depositAt(ana, "2026-12-01T12:00:00Z")
+
+        assertEquals(Outcome.Success(DailyVolume.empty(day)), ledger.volumeOf(day))
+    }
+
+    private fun bitcoinEntry(
+        customerId: CustomerId,
+        type: String,
+        quantity: String,
+        at: String,
+        investment: InvestmentId,
+    ): LedgerEntry {
+        val movement = BitcoinMovement(btc(quantity), price("500000.00"), investment)
+        val stamp = stamp(customerId, at)
+        return when (type) {
+            "PURCHASE" -> LedgerEntry.purchase(UUID.randomUUID(), stamp, money("500.00"), movement)
+            "REDEMPTION" -> LedgerEntry.redemption(UUID.randomUUID(), stamp, money("250.00"), movement)
+            else -> LedgerEntry.reinvestment(UUID.randomUUID(), stamp, money("350.00"), movement, investment)
+        }
     }
 
     private fun append(entry: LedgerEntry) {

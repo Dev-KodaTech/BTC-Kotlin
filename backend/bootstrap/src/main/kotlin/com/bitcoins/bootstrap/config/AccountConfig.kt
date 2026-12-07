@@ -41,8 +41,13 @@ class AccountConfig {
     fun accountRepository(entityManagerFactory: EntityManagerFactory): AccountRepository =
         JpaAccountRepository(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory))
 
+    /**
+     * Um só adaptador para as duas portas do extrato: [FinancialLedger] e a leitura agregada do volume
+     * do dia (`DailyVolumeReader`). O tipo concreto no retorno deixa o Spring injetá-lo por qualquer
+     * uma delas; dois beans do mesmo tipo concreto tornariam a injeção ambígua.
+     */
     @Bean
-    fun financialLedger(entityManagerFactory: EntityManagerFactory): FinancialLedger =
+    fun financialLedger(entityManagerFactory: EntityManagerFactory): JpaFinancialLedger =
         JpaFinancialLedger(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory))
 
     @Bean

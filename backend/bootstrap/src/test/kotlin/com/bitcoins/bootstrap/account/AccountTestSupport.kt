@@ -21,7 +21,7 @@ data class AuthenticatedCustomer(
 )
 
 /**
- * Chamadas de cadastro, login, saldo, cotação, depósito, compra, venda, posição e extrato pela API,
+ * Chamadas de cadastro, login, saldo, cotação, depósito, compra, venda, posição, extrato e volume do dia pela API,
  * como o frontend as faz.
  */
 class AccountApiClient(
@@ -102,6 +102,8 @@ class AccountApiClient(
         token: String?,
         query: String = "",
     ): MvcResult = send(get("/api/v1/statement" + if (query.isEmpty()) "" else "?$query"), body = null, token)
+
+    fun dailyVolume(token: String?): MvcResult = send(get("/api/v1/market/daily-volume"), body = null, token)
 
     private fun send(
         request: MockHttpServletRequestBuilder,

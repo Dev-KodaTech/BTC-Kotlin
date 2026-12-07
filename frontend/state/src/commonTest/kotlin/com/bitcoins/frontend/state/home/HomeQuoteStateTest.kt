@@ -4,6 +4,7 @@ import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.FakeAccountApi
 import com.bitcoins.frontend.state.identity.apiError
+import com.bitcoins.frontend.state.trading.FakeTradingApi
 import com.bitcoins.shared.constants.ErrorCode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,7 +26,7 @@ class HomeQuoteStateTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = HomeViewModel(FakeAccountApi(), quotes)
+        viewModel = HomeViewModel(FakeAccountApi(), quotes, FakeTradingApi())
     }
 
     @AfterTest
