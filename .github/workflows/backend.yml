@@ -15,6 +15,15 @@ on:
       - "shared/**"
       - ".github/workflows/backend.yml"
       - ".github/scripts/check-version-alignment.sh"
+  # Simulação de carga (SC-009) por acionamento manual, contra o docker-compose com a fonte simulada.
+  workflow_dispatch:
+    inputs:
+      users:
+        description: "Clientes simultâneos"
+        default: "1000"
+      durationSeconds:
+        description: "Duração da fase de uso, em segundos"
+        default: "180"
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -53,4 +62,92 @@ jobs:
       - name: Build
         run: ./gradlew assemble
 
-      # A publicação da imagem no GitHub Container Registry entra em T143.
+  # Na main, publica a imagem no GitHub Container Registry; /shared entra como contexto nomeado.
+  image:
+    needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}/backend
+          tags: |
+            type=sha
+            type=raw,value=latest
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: backend
+          build-contexts: shared=shared
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+  # Simulação Gatling com 1.000 clientes (quickstart.md seção 7). Somente por acionamento manual.
+  load-test:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Segredos descartáveis, gerados a cada execução; nunca a fonte real do Mercado Bitcoin.
+      - name: Ambiente (.env)
+        run: |
+          {
+            echo "JWT_SECRET=$(openssl rand -base64 32)"
+            echo "POSTGRES_DB=bitcoins"
+            echo "POSTGRES_USER=bitcoins"
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
+            echo "QUOTE_SOURCE_BASE_URL=http://quote-stub:8080"
+            echo "QUOTE_SOURCE_USER_AGENT=bitcoins-load-tests"
+          } > .env
+
+      - name: Subir a plataforma (2 réplicas do backend)
+        run: docker compose up --build --detach --wait --wait-timeout 600
+
+      - name: Simulação de carga
+        working-directory: backend
+        run: >
+          ./gradlew :load-tests:gatlingRun
+          -Dusers=${{ inputs.users }}
+          -DdurationSeconds=${{ inputs.durationSeconds }}
+
+      - name: Relatório do Gatling
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: gatling-report
+          path: backend/load-tests/build/reports/gatling
+          if-no-files-found: ignore
+
+      - name: Logs dos contêineres
+        if: failure()
+        run: docker compose logs --no-color --tail 500
+
+      - name: Derrubar a plataforma
+        if: always()
+        run: docker compose down --volumes

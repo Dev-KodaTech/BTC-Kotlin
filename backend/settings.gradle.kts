@@ -22,3 +22,6 @@ rootProject.name = "backend"
 includeBuild("../shared")
 
 include("domain", "application", "infrastructure", "api", "bootstrap")
+
+// Simulação de carga (SC-009); roda contra o ambiente do docker-compose (research.md R-14).
+include("load-tests")

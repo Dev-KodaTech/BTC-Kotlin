@@ -1,4 +1,5 @@
-# Ambiente local (research.md R-11): NGINX de borda, backend ×2, frontend, PostgreSQL, Redis, Kafka, Mailpit.
+# Ambiente local (research.md R-11): NGINX de borda, backend ×2, frontend, PostgreSQL, Redis, Kafka, Mailpit
+# e o simulador da fonte de cotação (quote-stub).
 # Aplicação em http://localhost:8080; caixa de entrada do Mailpit em http://localhost:8025.
 name: bitcoins
 
@@ -66,6 +67,17 @@ services:
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
       interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Fonte de cotação simulada (resposta fixa). Para usá-la: QUOTE_SOURCE_BASE_URL=http://quote-stub:8080.
+  quote-stub:
+    image: nginx:1.30.8-alpine
+    volumes:
+      - ./deploy/quote-stub/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/health || exit 1"]
+      interval: 5s
       timeout: 3s
       retries: 5
 
