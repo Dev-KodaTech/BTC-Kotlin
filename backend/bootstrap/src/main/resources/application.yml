@@ -1,0 +1,53 @@
+# Configuração do backend. Tudo que varia por ambiente vem de variável de ambiente (quickstart.md, seção 2).
+spring:
+  application:
+    name: bitcoins-backend
+  autoconfigure:
+    # Suporte web do Spring Data (Pageable, projeções) não é usado e registraria um conversor Jackson.
+    exclude: org.springframework.boot.data.autoconfigure.web.DataWebAutoConfiguration
+  threads:
+    virtual:
+      enabled: true # research.md R-16 D-13
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:bitcoins}
+    username: ${POSTGRES_USER:bitcoins}
+    password: ${POSTGRES_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+  web:
+    resources:
+      # Sem arquivos estáticos: rota inexistente vira NOT_FOUND pelo mapeador único de erros.
+      add-mappings: false
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+logging:
+  structured:
+    # Logs estruturados com requestId, operationId e customerId do MDC (research.md R-16 D-14).
+    format:
+      console: ecs
+    ecs:
+      service:
+        name: bitcoins-backend
+
+bitcoins:
+  security:
+    # Base64 de no mínimo 256 bits; a aplicação não sobe sem ele (research.md R-06).
+    jwt-secret: ${JWT_SECRET:}

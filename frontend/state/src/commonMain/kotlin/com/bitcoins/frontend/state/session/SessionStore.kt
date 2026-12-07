@@ -1,0 +1,79 @@
+package com.bitcoins.frontend.state.session
+
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlin.time.Instant
+
+/**
+ * Sessão do cliente: token e expiração guardados no `sessionStorage`, que sobrevive a recarregar
+ * a página e some ao fechar a aba (research.md R-16 D-10). Sem refresh token: passada a
+ * expiração, a sessão termina localmente, sem esperar a resposta da API.
+ */
+class SessionStore(
+    private val storage: SessionStorage,
+    private val now: () -> Instant,
+) {
+    private val mutableState = MutableStateFlow(restore())
+
+    val state: StateFlow<SessionState> = mutableState.asStateFlow()
+
+    fun start(
+        token: String,
+        expiresAt: Instant,
+        customerName: String,
+    ) {
+        storage.write(TOKEN, token)
+        storage.write(EXPIRES_AT, expiresAt.toString())
+        storage.write(CUSTOMER_NAME, customerName)
+        mutableState.value = SessionState.Active(token, expiresAt, customerName)
+    }
+
+    /** Token vigente, ou `null`. Encerra a sessão se o token já expirou. */
+    fun currentToken(): String? {
+        val active = mutableState.value as? SessionState.Active
+        if (active != null && now() >= active.expiresAt) expire()
+        return (mutableState.value as? SessionState.Active)?.token
+    }
+
+    /** Encerra a sessão por expiração (local ou `UNAUTHENTICATED` da API). */
+    fun expire() {
+        if (mutableState.value !is SessionState.Active) return
+        clear()
+        mutableState.value = SessionState.Expired
+    }
+
+    fun logout() {
+        clear()
+        mutableState.value = SessionState.Anonymous
+    }
+
+    private fun restore(): SessionState {
+        val stored = readStored()?.takeIf { now() < it.expiresAt }
+        if (stored == null) clear()
+        return stored ?: SessionState.Anonymous
+    }
+
+    private fun readStored(): SessionState.Active? {
+        val token = storage.read(TOKEN) ?: return null
+        val expiresAt = storage.read(EXPIRES_AT)?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        val customerName = storage.read(CUSTOMER_NAME)
+        return if (expiresAt != null && customerName != null) {
+            SessionState.Active(token, expiresAt, customerName)
+        } else {
+            null
+        }
+    }
+
+    private fun clear() {
+        storage.remove(TOKEN)
+        storage.remove(EXPIRES_AT)
+        storage.remove(CUSTOMER_NAME)
+    }
+
+    private companion object {
+        const val TOKEN = "session.token"
+        const val EXPIRES_AT = "session.expiresAt"
+        const val CUSTOMER_NAME = "session.customerName"
+    }
+}

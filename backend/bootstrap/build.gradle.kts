@@ -15,6 +15,7 @@ dependencies {
     implementation(libs.shared)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlin.reflect)
+    implementation(libs.spring.tx)
 
     implementation(libs.spring.boot.starter.webmvc) {
         exclude(group = "org.springframework.boot", module = "spring-boot-starter-jackson")
@@ -30,6 +31,7 @@ dependencies {
         exclude(group = "org.springframework.boot", module = "spring-boot-starter-jackson")
         exclude(group = "org.springframework.boot", module = "spring-boot-starter-jackson-test")
     }
+    testImplementation(testFixtures(project(":infrastructure")))
     testImplementation(libs.spring.boot.testcontainers)
     testImplementation(libs.testcontainers.junit.jupiter)
     testImplementation(libs.testcontainers.postgresql)

@@ -1,0 +1,51 @@
+package com.bitcoins.api.security
+
+import jakarta.servlet.FilterChain
+import jakarta.servlet.http.HttpServletRequest
+import jakarta.servlet.http.HttpServletResponse
+import org.slf4j.MDC
+import org.springframework.core.Ordered
+import org.springframework.core.annotation.Order
+import org.springframework.stereotype.Component
+import org.springframework.web.filter.OncePerRequestFilter
+import java.util.UUID
+
+/**
+ * Correlaciona a requisição com os logs: usa o `X-Request-Id` recebido (injetado pelo NGINX) ou
+ * gera um, grava no MDC e o devolve no cabeçalho da resposta. Roda antes da segurança, para que
+ * respostas 401 também tragam o identificador.
+ */
+@Component
+@Order(Ordered.HIGHEST_PRECEDENCE)
+class RequestIdFilter : OncePerRequestFilter() {
+    override fun doFilterInternal(
+        request: HttpServletRequest,
+        response: HttpServletResponse,
+        filterChain: FilterChain,
+    ) {
+        val requestId = request.getHeader(HEADER)?.takeIf { acceptedFormat.matches(it) } ?: generate()
+        MDC.put(MDC_KEY, requestId)
+        response.setHeader(HEADER, requestId)
+        try {
+            filterChain.doFilter(request, response)
+        } finally {
+            MDC.remove(MDC_KEY)
+        }
+    }
+
+    companion object {
+        const val HEADER = "X-Request-Id"
+        const val MDC_KEY = "requestId"
+        private const val GENERATED_LENGTH = 16
+
+        // Valores fora deste formato são descartados, para não injetar texto arbitrário nos logs.
+        private val acceptedFormat = Regex("^[A-Za-z0-9._-]{1,64}$")
+
+        private fun generate(): String =
+            UUID
+                .randomUUID()
+                .toString()
+                .replace("-", "")
+                .take(GENERATED_LENGTH)
+    }
+}
