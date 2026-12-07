@@ -34,3 +34,9 @@ inline fun <T, E, R> Outcome<T, E>.fold(
         is Outcome.Success -> onSuccess(value)
         is Outcome.Failure -> onFailure(error)
     }
+
+inline fun <T, E, F> Outcome<T, E>.mapError(transform: (E) -> F): Outcome<T, F> =
+    when (this) {
+        is Outcome.Success -> this
+        is Outcome.Failure -> Outcome.Failure(transform(error))
+    }

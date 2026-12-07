@@ -1,6 +1,8 @@
 package com.bitcoins.api.validation
 
 import com.bitcoins.shared.contracts.AmountRequest
+import com.bitcoins.shared.contracts.LoginRequest
+import com.bitcoins.shared.contracts.RegisterCustomerRequest
 import jakarta.validation.Configuration
 import org.hibernate.validator.HibernateValidatorConfiguration
 import org.hibernate.validator.cfg.GenericConstraintDef
@@ -26,5 +28,19 @@ fun registerConstraintMappings(configuration: Configuration<*>) {
         .type(AmountRequest::class.java)
         .field("amount")
         .constraint(GenericConstraintDef(ValidOperationAmount::class.java))
+    mapping
+        .type(RegisterCustomerRequest::class.java)
+        .field("name")
+        .constraint(GenericConstraintDef(NotBlankName::class.java))
+        .field("email")
+        .constraint(GenericConstraintDef(ValidEmail::class.java))
+        .field("password")
+        .constraint(GenericConstraintDef(ValidPassword::class.java))
+    mapping
+        .type(LoginRequest::class.java)
+        .field("email")
+        .constraint(GenericConstraintDef(ValidEmail::class.java))
+        .field("password")
+        .constraint(GenericConstraintDef(ValidPassword::class.java).param("login", true))
     configuration.addMapping(mapping)
 }

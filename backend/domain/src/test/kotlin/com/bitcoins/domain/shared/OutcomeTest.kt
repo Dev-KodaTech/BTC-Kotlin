@@ -33,4 +33,11 @@ class OutcomeTest {
         assertEquals("ok 2", success.fold(onSuccess = { "ok $it" }, onFailure = { "falha $it" }))
         assertEquals("falha erro", failure.fold(onSuccess = { "ok $it" }, onFailure = { "falha $it" }))
     }
+
+    @Test
+    fun `mapError transforma o erro e preserva o sucesso`() {
+        assertEquals<Outcome<Int, Int>>(Outcome.Failure(4), failure.mapError { it.length })
+        val untouched: Outcome<Int, Int> = success.mapError { error("não deve ser chamado") }
+        assertEquals(Outcome.Success(2), untouched)
+    }
 }

@@ -1,7 +1,10 @@
 package com.bitcoins.api.error
 
 import com.bitcoins.api.security.RequestIdFilter
+import com.bitcoins.application.identity.LoginError
+import com.bitcoins.application.identity.RegisterCustomerError
 import com.bitcoins.shared.constants.ErrorCode
+import com.bitcoins.shared.constants.FieldErrorCode
 import com.bitcoins.shared.contracts.ApiJson
 import com.bitcoins.shared.contracts.ErrorResponse
 import com.bitcoins.shared.contracts.FieldError
@@ -12,6 +15,7 @@ import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.stereotype.Component
+import java.time.Duration
 
 /**
  * Único ponto que traduz um erro em status HTTP, [ErrorCode] e mensagem pt-BR
@@ -23,12 +27,51 @@ class ErrorResponseMapper {
     fun toResponse(
         code: ErrorCode,
         fields: List<FieldError> = emptyList(),
+        extraHeaders: HttpHeaders = HttpHeaders(),
     ): ResponseEntity<ErrorResponse> =
         ResponseEntity
             .status(statusOf(code))
             .headers(headersOf(code))
+            .headers(extraHeaders)
             .contentType(MediaType.APPLICATION_JSON)
             .body(bodyOf(code, fields))
+
+    /**
+     * Erros do cadastro. `InvalidName` e `InvalidEmail` vêm do domínio, que repete as regras de
+     * formato já aplicadas na borda; só ocorrem se a validação Jakarta for contornada.
+     */
+    fun toResponse(error: RegisterCustomerError): ResponseEntity<ErrorResponse> =
+        when (error) {
+            RegisterCustomerError.InvalidName -> validationFailed("name", FieldErrorCode.REQUIRED)
+            RegisterCustomerError.InvalidEmail -> validationFailed("email", FieldErrorCode.INVALID_EMAIL)
+            RegisterCustomerError.EmailAlreadyRegistered -> toResponse(ErrorCode.EMAIL_ALREADY_REGISTERED)
+            RegisterCustomerError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
+        }
+
+    /** Erros do login; o bloqueio informa em `Retry-After` os segundos restantes. */
+    fun toResponse(error: LoginError): ResponseEntity<ErrorResponse> =
+        when (error) {
+            LoginError.InvalidCredentials -> {
+                toResponse(ErrorCode.INVALID_CREDENTIALS)
+            }
+
+            is LoginError.TemporarilyBlocked -> {
+                toResponse(
+                    ErrorCode.LOGIN_TEMPORARILY_BLOCKED,
+                    extraHeaders =
+                        HttpHeaders().apply {
+                            set(
+                                HttpHeaders.RETRY_AFTER,
+                                retryAfterSeconds(error.retryAfter),
+                            )
+                        },
+                )
+            }
+
+            LoginError.ServiceUnavailable -> {
+                toResponse(ErrorCode.SERVICE_UNAVAILABLE)
+            }
+        }
 
     /** Escreve a resposta de erro fora do Spring MVC (filtros de segurança). */
     fun writeTo(
@@ -76,6 +119,18 @@ class ErrorResponseMapper {
 
             ErrorCode.INTERNAL_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR
         }
+
+    private fun validationFailed(
+        field: String,
+        code: FieldErrorCode,
+    ): ResponseEntity<ErrorResponse> =
+        toResponse(ErrorCode.VALIDATION_FAILED, listOf(FieldError(field, code, code.message)))
+
+    /** Segundos inteiros, arredondados para cima: o cliente nunca tenta antes do fim do bloqueio. */
+    private fun retryAfterSeconds(remaining: Duration): String {
+        val seconds = remaining.seconds + if (remaining.toNanosPart() > 0) 1 else 0
+        return seconds.coerceAtLeast(1).toString()
+    }
 
     private fun headersOf(code: ErrorCode): HttpHeaders =
         HttpHeaders().apply {

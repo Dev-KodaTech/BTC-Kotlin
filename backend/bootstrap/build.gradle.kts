@@ -23,6 +23,9 @@ dependencies {
     implementation(libs.spring.boot.starter.kotlinx.serialization.json)
     implementation(libs.spring.boot.starter.validation)
     implementation(libs.spring.boot.starter.oauth2.resource.server)
+    // Composição dos adaptadores: EntityManagerFactory, @EntityScan e StringRedisTemplate.
+    implementation(libs.spring.boot.starter.data.jpa)
+    implementation(libs.spring.boot.starter.data.redis)
 
     testImplementation(platform(libs.spring.boot.bom))
     testImplementation(kotlin("test"))

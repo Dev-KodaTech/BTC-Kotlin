@@ -2,6 +2,7 @@ package com.bitcoins.frontend.app
 
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
+import com.bitcoins.frontend.data.HttpIdentityApi
 import com.bitcoins.frontend.data.browserApiClient
 import com.bitcoins.frontend.state.session.BrowserSessionStorage
 import com.bitcoins.frontend.state.session.SessionStore
@@ -11,14 +12,15 @@ import kotlin.time.Clock
 @OptIn(ExperimentalComposeUiApi::class)
 fun main() {
     val sessionStore = SessionStore(BrowserSessionStorage()) { Clock.System.now() }
+    val apiClient =
+        browserApiClient(
+            tokenProvider = sessionStore::currentToken,
+            onSessionExpired = sessionStore::expire,
+        )
     val dependencies =
         AppDependencies(
             sessionStore = sessionStore,
-            apiClient =
-                browserApiClient(
-                    tokenProvider = sessionStore::currentToken,
-                    onSessionExpired = sessionStore::expire,
-                ),
+            identityApi = HttpIdentityApi(apiClient),
         )
     ComposeViewport(viewportContainerId = "app") {
         App(dependencies)

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -19,22 +18,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.ExperimentalBrowserHistoryApi
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.bindToBrowserNavigation
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.bitcoins.frontend.core.components.BitcoinsCard
-import com.bitcoins.frontend.core.components.ErrorNotice
 import com.bitcoins.frontend.core.resources.Res
 import com.bitcoins.frontend.core.resources.roboto_bold
 import com.bitcoins.frontend.core.resources.roboto_medium
 import com.bitcoins.frontend.core.resources.roboto_regular
 import com.bitcoins.frontend.core.theme.BitcoinsTheme
-import com.bitcoins.frontend.data.ApiClient
+import com.bitcoins.frontend.data.IdentityApi
+import com.bitcoins.frontend.state.identity.LoginViewModel
+import com.bitcoins.frontend.state.identity.RegisterViewModel
 import com.bitcoins.frontend.state.session.SessionState
 import com.bitcoins.frontend.state.session.SessionStore
+import com.bitcoins.frontend.ui.identity.LoginScreen
+import com.bitcoins.frontend.ui.identity.RegisterScreen
 import kotlinx.coroutines.delay
 import kotlinx.serialization.Serializable
 import org.jetbrains.compose.resources.ExperimentalResourceApi
@@ -44,12 +49,17 @@ import kotlin.time.Clock
 /** Dependências compostas em [main] e entregues às telas. */
 class AppDependencies(
     val sessionStore: SessionStore,
-    val apiClient: ApiClient,
+    val identityApi: IdentityApi,
 )
 
 /** Rotas da aplicação; ficam no fragmento da URL do navegador (research.md R-03). */
 @Serializable
-data object LoginRoute
+data class LoginRoute(
+    val registered: Boolean = false,
+)
+
+@Serializable
+data object RegisterRoute
 
 @Serializable
 data object HomeRoute
@@ -64,21 +74,22 @@ fun App(dependencies: AppDependencies) {
     if (regular == null || medium == null || bold == null) return
 
     BitcoinsTheme {
-        AppNavigation(dependencies.sessionStore)
+        AppNavigation(dependencies)
     }
 }
 
 @OptIn(ExperimentalBrowserHistoryApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun AppNavigation(sessionStore: SessionStore) {
+private fun AppNavigation(dependencies: AppDependencies) {
+    val sessionStore = dependencies.sessionStore
     val navController = rememberNavController()
     val session by sessionStore.state.collectAsState()
-    // Definido uma vez: as mudanças de sessão navegam por RedirectOnSessionEnd, sem refazer o grafo.
+    // Definido uma vez: as mudanças de sessão navegam por FollowSession, sem refazer o grafo.
     val startDestination: Any =
-        remember { if (sessionStore.state.value is SessionState.Active) HomeRoute else LoginRoute }
+        remember { if (sessionStore.state.value is SessionState.Active) HomeRoute else LoginRoute() }
 
     LaunchedEffect(navController) { navController.bindToBrowserNavigation() }
-    RedirectOnSessionEnd(session, navController)
+    FollowSession(session, navController)
     ExpireAtLocalDeadline(session, sessionStore)
 
     Scaffold(
@@ -98,25 +109,53 @@ private fun AppNavigation(sessionStore: SessionStore) {
             startDestination = startDestination,
             modifier = Modifier.padding(padding),
         ) {
-            composable<LoginRoute> { LoginPlaceholder(expired = session is SessionState.Expired) }
+            composable<LoginRoute> { entry ->
+                LoginScreen(
+                    viewModel = viewModel { LoginViewModel(dependencies.identityApi, sessionStore) },
+                    sessionExpired = session is SessionState.Expired,
+                    justRegistered = entry.toRoute<LoginRoute>().registered,
+                    onGoToRegister = { navController.navigate(RegisterRoute) },
+                )
+            }
+            composable<RegisterRoute> {
+                RegisterScreen(
+                    viewModel = viewModel { RegisterViewModel(dependencies.identityApi) },
+                    onRegisterSuccess = { navController.navigateClearingHistory(LoginRoute(registered = true)) },
+                    onGoToLogin = { navController.navigateClearingHistory(LoginRoute()) },
+                )
+            }
             composable<HomeRoute> { HomePlaceholder(session) }
         }
     }
 }
 
-/** Sessão encerrada (expirada ou saída): volta ao login e limpa o histórico de navegação. */
+/**
+ * Navegação guiada pela sessão: ao entrar, vai para o início; ao terminar (expirada ou saída),
+ * volta ao login. Nos dois casos o histórico é limpo, para o "voltar" não reabrir a outra área.
+ */
 @Composable
-private fun RedirectOnSessionEnd(
+private fun FollowSession(
     session: SessionState,
     navController: NavHostController,
 ) {
     LaunchedEffect(session) {
-        if (session !is SessionState.Active) {
-            navController.navigate(LoginRoute) {
-                popUpTo(navController.graph.id) { inclusive = true }
-                launchSingleTop = true
+        val destination = navController.currentDestination
+        when {
+            session is SessionState.Active && destination?.hasRoute<HomeRoute>() != true -> {
+                navController.navigateClearingHistory(HomeRoute)
+            }
+
+            session !is SessionState.Active && destination?.hasRoute<RegisterRoute>() != true -> {
+                navController.navigateClearingHistory(LoginRoute())
             }
         }
+    }
+}
+
+private fun NavHostController.navigateClearingHistory(route: Any) {
+    navigate(route) {
+        popUpTo(graph.id) { inclusive = true }
+        launchSingleTop = true
     }
 }
 
@@ -134,15 +173,7 @@ private fun ExpireAtLocalDeadline(
     }
 }
 
-// Telas provisórias da casca; substituídas pelas telas de `ui` na User Story 1.
-@Composable
-private fun LoginPlaceholder(expired: Boolean) {
-    ShellColumn {
-        if (expired) ErrorNotice("Sua sessão expirou. Faça login novamente.")
-        Text("Entrar", style = MaterialTheme.typography.headlineSmall)
-    }
-}
-
+// Tela inicial provisória; substituída pela tela de início na User Story 2.
 @Composable
 private fun HomePlaceholder(session: SessionState) {
     ShellColumn {
