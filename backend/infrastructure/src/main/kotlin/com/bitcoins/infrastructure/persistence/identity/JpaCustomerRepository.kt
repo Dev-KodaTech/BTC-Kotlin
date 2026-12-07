@@ -5,6 +5,7 @@ import com.bitcoins.application.identity.CustomerRepository
 import com.bitcoins.application.shared.DependencyUnavailable
 import com.bitcoins.domain.identity.Customer
 import com.bitcoins.domain.identity.EmailAddress
+import com.bitcoins.domain.shared.CustomerId
 import com.bitcoins.domain.shared.Outcome
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceException
@@ -56,6 +57,21 @@ class JpaCustomerRepository(
             Outcome.Failure(DependencyUnavailable)
         } catch (exception: DataAccessException) {
             logger.error("Falha ao buscar o cliente pelo email", exception)
+            Outcome.Failure(DependencyUnavailable)
+        }
+
+    override fun findById(id: CustomerId): Outcome<Customer?, DependencyUnavailable> =
+        try {
+            val entity = entityManager.find(CustomerEntity::class.java, id.value)
+            when {
+                entity == null -> Outcome.Success(null)
+                else -> CustomerMapper.toDomain(entity)?.let { Outcome.Success(it) } ?: corrupted(entity)
+            }
+        } catch (exception: PersistenceException) {
+            logger.error("Falha ao buscar o cliente {}", id, exception)
+            Outcome.Failure(DependencyUnavailable)
+        } catch (exception: DataAccessException) {
+            logger.error("Falha ao buscar o cliente {}", id, exception)
             Outcome.Failure(DependencyUnavailable)
         }
 

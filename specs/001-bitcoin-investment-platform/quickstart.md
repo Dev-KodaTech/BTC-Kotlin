@@ -84,24 +84,32 @@ Esperado:
 
 ### 5.2 Depósito e saldo (US2)
 
+Depósito, compra e venda exigem o cabeçalho `Idempotency-Key` (um UUID novo por operação; FR-055).
+
 ```bash
-curl -s -X POST $API/account/deposits -H "$AUTH" -H 'Content-Type: application/json' \
-  -d '{"amount":"1000.00"}'
+KEY=$(uuidgen)
+curl -s -X POST $API/account/deposits -H "$AUTH" -H "Idempotency-Key: $KEY" \
+  -H 'Content-Type: application/json' -d '{"amount":"1000.00"}'
 curl -s $API/account/balance -H "$AUTH"
 ```
 
 Esperado: `201` e saldo `"1000.00"`. Com `"0"`, `"-1"`, `"10.001"` ou `"10000000.01"`:
 `400 VALIDATION_FAILED` com o código do campo. No Mailpit chega o email do depósito.
 
+- Repetir o mesmo `curl` com o mesmo `$KEY`: `201` com o mesmo corpo e o cabeçalho
+  `Idempotent-Replayed: true`; o saldo continua `"1000.00"` e nenhum email novo chega.
+- Mesmo `$KEY` com `"200.00"`: `422 IDEMPOTENCY_KEY_REUSED`. Sem o cabeçalho:
+  `400 VALIDATION_FAILED` com o campo `Idempotency-Key`.
+
 ### 5.3 Cotação, compra, posição e venda (US3 a US6)
 
 ```bash
 curl -s $API/quotes/current -H "$AUTH"
-curl -s -X POST $API/investments/purchases -H "$AUTH" -H 'Content-Type: application/json' \
-  -d '{"amount":"500.00"}'
+curl -s -X POST $API/investments/purchases -H "$AUTH" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' -d '{"amount":"500.00"}'
 curl -s $API/investments/position -H "$AUTH"
-curl -s -X POST $API/investments/sales -H "$AUTH" -H 'Content-Type: application/json' \
-  -d '{"amount":"100.00"}'
+curl -s -X POST $API/investments/sales -H "$AUTH" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' -d '{"amount":"100.00"}'
 ```
 
 Esperado:

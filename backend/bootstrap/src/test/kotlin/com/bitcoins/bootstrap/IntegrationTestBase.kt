@@ -13,7 +13,13 @@ import org.springframework.test.context.TestPropertySource
 @SpringBootTest
 @AutoConfigureMockMvc
 @Import(ContainersConfiguration::class)
-@TestPropertySource(properties = ["bitcoins.security.jwt-secret=$TEST_JWT_SECRET"])
+@TestPropertySource(
+    properties = [
+        "bitcoins.security.jwt-secret=$TEST_JWT_SECRET",
+        // Tentativas de envio de email mais curtas que as de produção (1 s e 2 s).
+        "bitcoins.notification.first-retry-delay=100ms",
+    ],
+)
 abstract class IntegrationTestBase
 
 /** 32 bytes fixos em Base64, somente para teste. */

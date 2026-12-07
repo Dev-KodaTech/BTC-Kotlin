@@ -14,6 +14,11 @@ info:
     - O cliente é sempre o do token (`sub` do JWT). Nenhuma rota recebe identificador de cliente
       no corpo, na URL ou em query string.
     - Mensagens de erro em português do Brasil; o campo `code` é estável e independente de idioma.
+    - Depósito, compra e venda exigem o cabeçalho `Idempotency-Key` (UUID gerado pelo cliente, um
+      por intenção de operação; FR-055). Repetir o pedido com a mesma chave, a mesma rota e o mesmo
+      valor devolve a resposta original (`201`, mesmo corpo, cabeçalho `Idempotent-Replayed: true`)
+      sem executar de novo. A chave vale por cliente e é lembrada por 24 horas; pedidos recusados
+      não a consomem. A comparação do valor é numérica (`"100"` e `"100.00"` são o mesmo valor).
     - A tabela completa de códigos de erro está em `errors.md`.
 servers:
   - url: /api/v1
@@ -107,6 +112,8 @@ paths:
     post:
       tags: [account]
       operationId: deposit
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       summary: Lança um depósito no saldo (FR-011 a FR-014)
       requestBody:
         required: true
@@ -116,12 +123,16 @@ paths:
       responses:
         '201':
           description: Depósito registrado; saldo já atualizado.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/DepositResponse' }
         '400': { $ref: '#/components/responses/ValidationFailed' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '409': { $ref: '#/components/responses/OperationInProgress' }
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
         '500': { $ref: '#/components/responses/InternalError' }
         '503': { $ref: '#/components/responses/ServiceUnavailable' }
 
@@ -165,6 +176,8 @@ paths:
     post:
       tags: [trading]
       operationId: purchaseBitcoin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       summary: Compra bitcoin com o saldo, pela cotação ao vivo (FR-020 a FR-026)
       requestBody:
         required: true
@@ -174,6 +187,9 @@ paths:
       responses:
         '201':
           description: Compra executada; investimento criado.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PurchaseResponse' }
@@ -181,7 +197,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '409': { $ref: '#/components/responses/OperationInProgress' }
         '422':
-          description: '`INSUFFICIENT_BALANCE` ou `AMOUNT_BELOW_MINIMUM_FRACTION`'
+          description: '`INSUFFICIENT_BALANCE`, `AMOUNT_BELOW_MINIMUM_FRACTION` ou `IDEMPOTENCY_KEY_REUSED`'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -209,6 +225,8 @@ paths:
     post:
       tags: [trading]
       operationId: sellBitcoin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
       summary: Resgata um valor em reais liquidando investimentos em FIFO (FR-030 a FR-037)
       requestBody:
         required: true
@@ -220,6 +238,9 @@ paths:
           description: |
             Venda executada. `redeemedAmount` é o valor efetivamente creditado e pode ser alguns
             centavos menor que `requestedAmount`.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/SaleResponse' }
@@ -227,7 +248,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '409': { $ref: '#/components/responses/OperationInProgress' }
         '422':
-          description: '`AMOUNT_EXCEEDS_POSITION` ou `AMOUNT_BELOW_MINIMUM_FRACTION`'
+          description: '`AMOUNT_EXCEEDS_POSITION`, `AMOUNT_BELOW_MINIMUM_FRACTION` ou `IDEMPOTENCY_KEY_REUSED`'
           content:
             application/json:
               schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -295,6 +316,25 @@ components:
       bearerFormat: JWT
       description: JWT HS256 emitido em `/auth/login`. Expira em 2 horas. Sem refresh token.
 
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        UUID gerado pelo cliente, um por intenção de operação (FR-055). Reenviado sem mudança ao
+        repetir um pedido cuja resposta não chegou; novo a cada nova operação. Ausente ou fora do
+        formato: `400 VALIDATION_FAILED` com `fields[].field = "Idempotency-Key"`.
+      schema: { type: string, format: uuid }
+      example: 6f9c2b1e-8d4a-4c3b-9e2f-1a7d5c0b3e84
+
+  headers:
+    IdempotentReplayed:
+      description: |
+        `true` quando a resposta é a do pedido original com a mesma `Idempotency-Key`, devolvida sem
+        executar a operação de novo; ausente na primeira execução.
+      schema: { type: string, enum: ['true'] }
+
   responses:
     ValidationFailed:
       description: '`VALIDATION_FAILED` (com `fields`) ou `MALFORMED_REQUEST` (corpo ilegível)'
@@ -318,7 +358,9 @@ components:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
     OperationInProgress:
-      description: '`OPERATION_IN_PROGRESS`: outra operação do mesmo cliente não liberou a conta a tempo; nada foi alterado'
+      description: |
+        `OPERATION_IN_PROGRESS`: outra operação do mesmo cliente não liberou a conta a tempo, ou o
+        pedido original com a mesma `Idempotency-Key` ainda está em andamento; nada foi alterado
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -329,6 +371,11 @@ components:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
     QuoteOrServiceUnavailable:
       description: '`QUOTE_UNAVAILABLE` (a fonte não respondeu com cotação válida; a operação nunca usa cotação defasada) ou `SERVICE_UNAVAILABLE`'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    IdempotencyKeyReused:
+      description: '`IDEMPOTENCY_KEY_REUSED`: a `Idempotency-Key` já foi usada pelo cliente em outra rota ou com outro valor; nada foi alterado'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/ErrorResponse' }
@@ -581,6 +628,7 @@ components:
             - AMOUNT_BELOW_MINIMUM_FRACTION
             - AMOUNT_EXCEEDS_POSITION
             - OPERATION_IN_PROGRESS
+            - IDEMPOTENCY_KEY_REUSED
             - QUOTE_UNAVAILABLE
             - SERVICE_UNAVAILABLE
             - NOT_FOUND
@@ -610,5 +658,6 @@ components:
                   - INVALID_DATE
                   - INVALID_PAGE
                   - INVALID_PAGE_SIZE
+                  - INVALID_IDEMPOTENCY_KEY
               message: { type: string }
-        requestId: { type: string, description: Identificador da requisição, o mesmo dos logs. }
+        requestId: { type: string, description: 'Identificador da requisição, o mesmo dos logs.' }

@@ -1,5 +1,6 @@
 package com.bitcoins.frontend.data
 
+import com.bitcoins.shared.constants.ApiHeaders
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
 import com.bitcoins.shared.contracts.ApiJson
@@ -65,6 +66,22 @@ class ApiClientTest {
             assertEquals("/api/v1/account/deposits", request.url.encodedPath)
             assertEquals("Bearer token-valido", request.headers[HttpHeaders.Authorization])
             assertEquals("""{"amount":"10.00"}""", request.body.toByteArray().decodeToString())
+        }
+
+    @Test
+    fun extraHeadersAreSentWithThePost() =
+        runTest {
+            val api = client { respond("""{"amount":"10.00"}""", HttpStatusCode.Created, jsonHeaders) }
+
+            api.post(
+                "/account/deposits",
+                AmountRequest("10.00"),
+                AmountRequest.serializer(),
+                AmountRequest.serializer(),
+                headers = mapOf(ApiHeaders.IDEMPOTENCY_KEY to "6f9c2b1e-8d4a-4c3b-9e2f-1a7d5c0b3e84"),
+            )
+
+            assertEquals("6f9c2b1e-8d4a-4c3b-9e2f-1a7d5c0b3e84", requests.single().headers[ApiHeaders.IDEMPOTENCY_KEY])
         }
 
     @Test

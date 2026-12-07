@@ -1,0 +1,114 @@
+package com.bitcoins.infrastructure.persistence.idempotency
+
+import com.bitcoins.application.account.DepositResult
+import com.bitcoins.application.shared.Clock
+import com.bitcoins.application.shared.IdempotencyKey
+import com.bitcoins.application.shared.IdempotentOperation
+import com.bitcoins.application.shared.IdempotentRecord
+import com.bitcoins.application.shared.IdempotentRequest
+import com.bitcoins.domain.shared.CustomerId
+import com.bitcoins.domain.shared.Money
+import com.bitcoins.domain.shared.OperationId
+import com.bitcoins.domain.shared.Outcome
+import com.bitcoins.infrastructure.InfrastructureTestBase
+import jakarta.persistence.EntityManagerFactory
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.orm.jpa.SharedEntityManagerCreator
+import org.springframework.transaction.PlatformTransactionManager
+import org.springframework.transaction.support.TransactionTemplate
+import java.math.BigDecimal
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class JpaIdempotencyStoreTest : InfrastructureTestBase() {
+    @Autowired
+    private lateinit var entityManagerFactory: EntityManagerFactory
+
+    @Autowired
+    private lateinit var transactionManager: PlatformTransactionManager
+
+    @Autowired
+    private lateinit var jdbc: JdbcTemplate
+
+    private var now = Instant.parse("2026-12-07T17:30:00.123456Z")
+    private val clock = Clock { now }
+    private val entityManager by lazy { SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory) }
+    private val transactions by lazy { TransactionTemplate(transactionManager) }
+    private val deposits by lazy {
+        JpaIdempotencyStore(entityManager, IdempotentOperation.DEPOSIT, DepositResultCodec, clock)
+    }
+    private val purge by lazy { IdempotencyKeyPurge(jdbc, clock) }
+
+    private val ana = CustomerId(UUID.fromString("7b0e4c1e-2f4a-4d55-9c1b-0a3f5e6d7c8b"))
+    private val bia = CustomerId(UUID.fromString("8c1f5d2f-3a5b-4e66-8d2c-1b4a6f7e8d9c"))
+    private val key = IdempotencyKey(UUID.fromString("6f9c2b1e-8d4a-4c3b-9e2f-1a7d5c0b3e84"))
+    private val operationId = OperationId(UUID.fromString("3d6f0a8e-1c2b-4e5f-8a9b-0c1d2e3f4a5b"))
+    private val request = IdempotentRequest(IdempotentOperation.DEPOSIT, money("1000.00"))
+    private val result = DepositResult(operationId, money("1000.00"), money("1100.50"), now)
+
+    @BeforeTest
+    fun createCustomers() {
+        jdbc.execute("TRUNCATE customer, account CASCADE")
+        listOf(ana to "ana@exemplo.com", bia to "bia@exemplo.com").forEach { (id, email) ->
+            jdbc.update(
+                "INSERT INTO customer (id, name, email, password_hash, registered_at) " +
+                    "VALUES (?, 'Cliente', ?, 'h', now())",
+                id.value,
+                email,
+            )
+        }
+    }
+
+    @Test
+    fun `grava e le o pedido e o resultado da chave do cliente`() {
+        assertEquals(Outcome.Success(null), deposits.find(ana, key))
+
+        transactions.executeWithoutResult { deposits.record(ana, key, request, operationId, result) }
+
+        assertEquals(Outcome.Success(IdempotentRecord(request, result)), deposits.find(ana, key))
+        assertEquals(Outcome.Success(null), deposits.find(bia, key))
+        assertEquals(
+            operationId.value,
+            jdbc.queryForObject("SELECT operation_id FROM idempotency_key", UUID::class.java),
+        )
+    }
+
+    @Test
+    fun `a chave gravada por outra operacao volta sem resultado`() {
+        val purchases = JpaIdempotencyStore(entityManager, IdempotentOperation.PURCHASE, DepositResultCodec, clock)
+        transactions.executeWithoutResult { deposits.record(ana, key, request, operationId, result) }
+
+        assertEquals(Outcome.Success(IdempotentRecord(request, null)), purchases.find(ana, key))
+    }
+
+    @Test
+    fun `a chave so existe se a transacao da operacao for confirmada`() {
+        transactions.executeWithoutResult { status ->
+            deposits.record(ana, key, request, operationId, result)
+            status.setRollbackOnly()
+        }
+
+        assertEquals(Outcome.Success(null), deposits.find(ana, key))
+    }
+
+    @Test
+    fun `expurga somente as chaves com mais de 24 horas`() {
+        val old = IdempotencyKey(UUID.randomUUID())
+        transactions.executeWithoutResult { deposits.record(ana, old, request, operationId, result) }
+        now = now.plus(Duration.ofHours(23))
+        transactions.executeWithoutResult { deposits.record(ana, key, request, operationId, result) }
+        now = now.plus(Duration.ofHours(1)).plusSeconds(1)
+
+        assertEquals(1, purge.purgeExpired())
+
+        assertEquals(Outcome.Success(null), deposits.find(ana, old))
+        assertEquals(Outcome.Success(IdempotentRecord(request, result)), deposits.find(ana, key))
+    }
+
+    private fun money(raw: String): Money = (Money.of(BigDecimal(raw)) as Outcome.Success).value
+}

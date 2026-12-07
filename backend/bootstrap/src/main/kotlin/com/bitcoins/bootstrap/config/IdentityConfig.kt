@@ -12,7 +12,6 @@ import com.bitcoins.application.shared.TransactionRunner
 import com.bitcoins.infrastructure.identity.Argon2PasswordHasher
 import com.bitcoins.infrastructure.identity.JwtAccessTokenIssuer
 import com.bitcoins.infrastructure.identity.RedisLoginAttemptTracker
-import com.bitcoins.infrastructure.persistence.account.JpaAccountRepository
 import com.bitcoins.infrastructure.persistence.identity.JpaCustomerRepository
 import jakarta.persistence.EntityManagerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -30,10 +29,6 @@ class IdentityConfig {
     @Bean
     fun customerRepository(entityManagerFactory: EntityManagerFactory): CustomerRepository =
         JpaCustomerRepository(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory))
-
-    @Bean
-    fun accountRepository(entityManagerFactory: EntityManagerFactory): AccountRepository =
-        JpaAccountRepository(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory))
 
     /** Hashes simultâneos limitados ao número de CPUs; espera máxima configurável (research.md R-05). */
     @Bean

@@ -26,6 +26,9 @@ dependencies {
     // Composição dos adaptadores: EntityManagerFactory, @EntityScan e StringRedisTemplate.
     implementation(libs.spring.boot.starter.data.jpa)
     implementation(libs.spring.boot.starter.data.redis)
+    // Composição da notificação: KafkaTemplate, tópico e JavaMailSender.
+    implementation(libs.spring.boot.starter.kafka)
+    implementation(libs.spring.boot.starter.mail)
 
     testImplementation(platform(libs.spring.boot.bom))
     testImplementation(kotlin("test"))

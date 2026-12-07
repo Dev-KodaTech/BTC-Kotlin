@@ -1,5 +1,6 @@
 package com.bitcoins.application.identity
 
+import com.bitcoins.application.account.InMemoryAccountRepository
 import com.bitcoins.application.shared.FakeClock
 import com.bitcoins.application.shared.FakeTransactionRunner
 import com.bitcoins.domain.identity.EmailAddress
@@ -26,7 +27,7 @@ class LoginTest {
 
     @BeforeTest
     fun registerAna() {
-        RegisterCustomer(customers, FakeAccountRepository(), hasher, FakeTransactionRunner(), clock)(
+        RegisterCustomer(customers, InMemoryAccountRepository(), hasher, FakeTransactionRunner(), clock)(
             RegisterCustomerCommand("Ana Souza", "ana@exemplo.com", "senha-segura"),
         )
         hasher.verifiedAgainst.clear()

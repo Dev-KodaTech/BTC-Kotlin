@@ -1,5 +1,6 @@
 package com.bitcoins.application.identity
 
+import com.bitcoins.application.account.InMemoryAccountRepository
 import com.bitcoins.application.shared.FakeClock
 import com.bitcoins.application.shared.FakeTransactionRunner
 import com.bitcoins.domain.identity.Customer
@@ -14,7 +15,7 @@ import kotlin.test.assertTrue
 
 class RegisterCustomerTest {
     private val customers = InMemoryCustomerRepository()
-    private val accounts = FakeAccountRepository()
+    private val accounts = InMemoryAccountRepository()
     private val hasher = FakePasswordHasher()
     private val transactions = FakeTransactionRunner()
     private val clock = FakeClock()

@@ -1,6 +1,5 @@
 package com.bitcoins.application.identity
 
-import com.bitcoins.application.account.AccountRepository
 import com.bitcoins.application.shared.DependencyUnavailable
 import com.bitcoins.application.shared.FakeClock
 import com.bitcoins.domain.identity.Customer
@@ -29,14 +28,13 @@ class InMemoryCustomerRepository : CustomerRepository {
         } else {
             Outcome.Success(customers.find { it.email == email })
         }
-}
 
-class FakeAccountRepository : AccountRepository {
-    val opened = mutableListOf<CustomerId>()
-    var unavailable = false
-
-    override fun open(customerId: CustomerId): Outcome<Unit, DependencyUnavailable> =
-        if (unavailable) Outcome.Failure(DependencyUnavailable) else Outcome.Success(Unit).also { opened += customerId }
+    override fun findById(id: CustomerId): Outcome<Customer?, DependencyUnavailable> =
+        if (unavailable) {
+            Outcome.Failure(DependencyUnavailable)
+        } else {
+            Outcome.Success(customers.find { it.id == id })
+        }
 }
 
 /** Hash reversível só para teste; registra cada verificação para conferir o hash fictício. */

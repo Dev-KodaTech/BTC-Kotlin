@@ -27,12 +27,22 @@ class FakeTransactionRunner(
     var rollbacks = 0
         private set
 
+    /** `true` enquanto o bloco executa: os fakes de porta conferem que foram chamados na transação. */
+    var active = false
+        private set
+
     override fun <T, E> inTransaction(
         whenUnavailable: E,
         block: () -> Outcome<T, E>,
     ): Outcome<T, E> {
         if (unavailable) return Outcome.Failure(whenUnavailable)
-        val result = block()
+        active = true
+        val result =
+            try {
+                block()
+            } finally {
+                active = false
+            }
         when (result) {
             is Outcome.Success -> commits++
             is Outcome.Failure -> rollbacks++

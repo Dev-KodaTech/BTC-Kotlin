@@ -8,7 +8,14 @@ import com.bitcoins.shared.constants.FieldErrorCode
  */
 object AmountValidation {
     const val MAX_DECIMALS = 2
-    private const val LIMIT_INTEGER_PART = "10000000"
+
+    /**
+     * Teto por operação (FR-011, FR-020, FR-030). O domínio repete o valor em `OperationAmount`; um
+     * teste na `api` garante que os dois são iguais (data-model.md seção 6).
+     */
+    const val MAX_AMOUNT = "10000000.00"
+
+    private val limitIntegerPart = MAX_AMOUNT.substringBefore('.')
 
     private val decimalWithDot = Regex("""^-?\d+(\.\d+)?$""")
 
@@ -39,7 +46,7 @@ object AmountValidation {
         fraction: String,
     ): Boolean {
         val comparison =
-            compareValuesBy(integerPart, LIMIT_INTEGER_PART, { it.length }, { it })
+            compareValuesBy(integerPart, limitIntegerPart, { it.length }, { it })
         return comparison > 0 || (comparison == 0 && fraction.any { it != '0' })
     }
 }

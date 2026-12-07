@@ -18,4 +18,5 @@ enum class FieldErrorCode(
     INVALID_DATE("Data em formato inválido. Use AAAA-MM-DD."),
     INVALID_PAGE("A página deve ser um número maior ou igual a zero."),
     INVALID_PAGE_SIZE("O tamanho da página deve estar entre 1 e 100."),
+    INVALID_IDEMPOTENCY_KEY("Chave de operação inválida. Use um UUID."),
 }

@@ -3,6 +3,8 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.spring)
     alias(libs.plugins.kotlin.jpa)
+    // JSON do evento de notificação (data-model.md seção 5).
+    alias(libs.plugins.kotlin.serialization)
     // Contêineres de teste compartilhados com o bootstrap (imagens fixadas em um só lugar).
     `java-test-fixtures`
 }

@@ -1,10 +1,6 @@
 package com.bitcoins.frontend.app
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
@@ -15,11 +11,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.ExperimentalBrowserHistoryApi
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.bindToBrowserNavigation
@@ -27,17 +22,21 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.bitcoins.frontend.core.components.BitcoinsCard
 import com.bitcoins.frontend.core.resources.Res
 import com.bitcoins.frontend.core.resources.roboto_bold
 import com.bitcoins.frontend.core.resources.roboto_medium
 import com.bitcoins.frontend.core.resources.roboto_regular
 import com.bitcoins.frontend.core.theme.BitcoinsTheme
+import com.bitcoins.frontend.data.AccountApi
 import com.bitcoins.frontend.data.IdentityApi
+import com.bitcoins.frontend.state.account.DepositViewModel
+import com.bitcoins.frontend.state.home.HomeViewModel
 import com.bitcoins.frontend.state.identity.LoginViewModel
 import com.bitcoins.frontend.state.identity.RegisterViewModel
 import com.bitcoins.frontend.state.session.SessionState
 import com.bitcoins.frontend.state.session.SessionStore
+import com.bitcoins.frontend.ui.account.DepositScreen
+import com.bitcoins.frontend.ui.home.HomeScreen
 import com.bitcoins.frontend.ui.identity.LoginScreen
 import com.bitcoins.frontend.ui.identity.RegisterScreen
 import kotlinx.coroutines.delay
@@ -50,6 +49,7 @@ import kotlin.time.Clock
 class AppDependencies(
     val sessionStore: SessionStore,
     val identityApi: IdentityApi,
+    val accountApi: AccountApi,
 )
 
 /** Rotas da aplicação; ficam no fragmento da URL do navegador (research.md R-03). */
@@ -63,6 +63,9 @@ data object RegisterRoute
 
 @Serializable
 data object HomeRoute
+
+@Serializable
+data object DepositRoute
 
 @OptIn(ExperimentalResourceApi::class)
 @Composable
@@ -124,14 +127,27 @@ private fun AppNavigation(dependencies: AppDependencies) {
                     onGoToLogin = { navController.navigateClearingHistory(LoginRoute()) },
                 )
             }
-            composable<HomeRoute> { HomePlaceholder(session) }
+            composable<HomeRoute> {
+                HomeScreen(
+                    viewModel = viewModel { HomeViewModel(dependencies.accountApi) },
+                    customerName = (session as? SessionState.Active)?.customerName.orEmpty(),
+                    onGoToDeposit = { navController.navigate(DepositRoute) },
+                )
+            }
+            composable<DepositRoute> {
+                DepositScreen(
+                    viewModel = viewModel { DepositViewModel(dependencies.accountApi) },
+                    onBack = { navController.backToHome() },
+                )
+            }
         }
     }
 }
 
 /**
- * Navegação guiada pela sessão: ao entrar, vai para o início; ao terminar (expirada ou saída),
- * volta ao login. Nos dois casos o histórico é limpo, para o "voltar" não reabrir a outra área.
+ * Navegação guiada pela sessão: ao entrar, sai do login ou do cadastro para o início; ao terminar
+ * (expirada ou saída), volta ao login. Nos dois casos o histórico é limpo, para o "voltar" não
+ * reabrir a outra área. Com a sessão ativa, as telas da área logada (início, depósito) são mantidas.
  */
 @Composable
 private fun FollowSession(
@@ -141,7 +157,7 @@ private fun FollowSession(
     LaunchedEffect(session) {
         val destination = navController.currentDestination
         when {
-            session is SessionState.Active && destination?.hasRoute<HomeRoute>() != true -> {
+            session is SessionState.Active && destination.isAnonymousArea() -> {
                 navController.navigateClearingHistory(HomeRoute)
             }
 
@@ -150,6 +166,14 @@ private fun FollowSession(
             }
         }
     }
+}
+
+private fun NavDestination?.isAnonymousArea(): Boolean =
+    this == null || hasRoute<LoginRoute>() || hasRoute<RegisterRoute>()
+
+/** Volta ao início; aberto pela URL ou após recarregar, o início pode não estar no histórico. */
+private fun NavHostController.backToHome() {
+    if (!popBackStack(HomeRoute, inclusive = false)) navigateClearingHistory(HomeRoute)
 }
 
 private fun NavHostController.navigateClearingHistory(route: Any) {
@@ -170,29 +194,5 @@ private fun ExpireAtLocalDeadline(
             delay(session.expiresAt - Clock.System.now())
             sessionStore.currentToken()
         }
-    }
-}
-
-// Tela inicial provisória; substituída pela tela de início na User Story 2.
-@Composable
-private fun HomePlaceholder(session: SessionState) {
-    ShellColumn {
-        BitcoinsCard(highlighted = true) {
-            Text("Olá, ${(session as? SessionState.Active)?.customerName.orEmpty()}")
-        }
-    }
-}
-
-@Composable
-private fun ShellColumn(content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Column(
-            modifier = Modifier.widthIn(max = 560.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) { content() }
     }
 }

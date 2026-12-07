@@ -229,8 +229,9 @@ domain e application NÃO dependem de shared, Spring, JPA ou Jakarta
 
 ### Fluxos de escrita
 
-**Depósito**: valida formato → transação { trava `account` do cliente (`FOR UPDATE`) → credita →
-insere `ledger_entry` → insere `outbox_event` }.
+**Depósito**: valida formato e `Idempotency-Key` → transação { trava `account` do cliente
+(`FOR UPDATE`) → procura a chave (se existe, devolve o resultado gravado ou `IDEMPOTENCY_KEY_REUSED`)
+→ credita → insere `ledger_entry` → insere `outbox_event` → insere `idempotency_key` }.
 
 **Compra**: valida formato → obtém cotação ao vivo pelo `LiveQuoteGate` (fora da transação) →
 transação { trava `account` → confere que a cotação foi recebida há no máximo 5 s (senão
@@ -242,6 +243,12 @@ da cotação (FR-031) → carrega
 investimentos abertos em FIFO → `InvestmentPosition.executeLiquidation` → atualiza os liquidados,
 insere o reinvestimento se houver, credita a conta → insere um `ledger_entry` por resgate e um
 por reinvestimento → insere `outbox_event` }.
+
+Compra e venda seguem o mesmo padrão de idempotência: a chave é procurada logo depois de travar a
+conta e gravada no fim da transação (data-model.md seção 2.9). Em compra e venda, um pedido
+repetido ainda consulta a cotação, que vem antes do lock, mas a resposta é a gravada e nada muda. A porta `IdempotencyStore<R>` fica em `application/shared`, com uma
+implementação JPA por tipo de resultado; o resultado é gravado como JSON pela infraestrutura.
+O cabeçalho `Idempotency-Key` é validado no controller, depois da validação do corpo.
 
 A linha `account` é o ponto de serialização por cliente (FR-052). Não há lock distribuído. O
 tempo máximo de espera do lock é de 5 s.
@@ -311,6 +318,10 @@ remove os eventos publicados há mais de 7 dias.
 - **Dados** (`data`): Ktor Client com URL relativa `/api/v1` (mesma origem), `Json` de
   `/shared/contracts`, cabeçalho `Authorization` a partir da sessão. Toda falha de rede ou de
   desserialização vira resultado, nunca exceção para o ViewModel.
+- **Idempotência** (FR-055): o ViewModel de depósito, compra ou venda gera uma `Idempotency-Key`
+  (UUID) ao enviar e a mantém enquanto o pedido não tiver resposta conclusiva: falha de rede,
+  resposta inesperada e `OPERATION_IN_PROGRESS` reenviam a mesma chave. Sucesso, recusa ou
+  mudança do valor descartam a chave; o próximo envio gera outra.
 - **Composição**: manual no módulo `app`, sem biblioteca de injeção de dependência.
 
 ## Infraestrutura e CI/CD

@@ -22,6 +22,9 @@ interface CustomerRepository {
      * antes de o cliente ser conhecido.
      */
     fun findByEmail(email: EmailAddress): Outcome<Customer?, DependencyUnavailable>
+
+    /** Busca o cliente autenticado (nome e email do destinatário das notificações). */
+    fun findById(id: CustomerId): Outcome<Customer?, DependencyUnavailable>
 }
 
 sealed interface AddCustomerFailure {

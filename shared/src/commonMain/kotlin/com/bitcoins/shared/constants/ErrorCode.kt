@@ -23,6 +23,7 @@ enum class ErrorCode(
     AMOUNT_BELOW_MINIMUM_FRACTION("O valor é insuficiente para negociar a menor fração de bitcoin."),
     AMOUNT_EXCEEDS_POSITION("O valor pedido é superior ao valor atual da sua posição."),
     OPERATION_IN_PROGRESS("Outra operação da sua conta está em andamento. Tente novamente."),
+    IDEMPOTENCY_KEY_REUSED("Esta chave de operação já foi usada em outra operação."),
     QUOTE_UNAVAILABLE("Cotação indisponível no momento."),
     SERVICE_UNAVAILABLE("Serviço temporariamente indisponível. Tente novamente."),
     NOT_FOUND("Recurso não encontrado."),

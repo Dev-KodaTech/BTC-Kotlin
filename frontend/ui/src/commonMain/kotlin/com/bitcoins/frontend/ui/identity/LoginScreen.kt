@@ -15,6 +15,7 @@ import com.bitcoins.frontend.core.components.PrimaryButton
 import com.bitcoins.frontend.core.components.TextInputField
 import com.bitcoins.frontend.state.identity.LoginUiState
 import com.bitcoins.frontend.state.identity.LoginViewModel
+import com.bitcoins.frontend.ui.FormColumn
 
 /**
  * Tela de login (US1). Com [sessionExpired], avisa que a sessão anterior expirou; com

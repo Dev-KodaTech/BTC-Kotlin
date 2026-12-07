@@ -1,8 +1,11 @@
 package com.bitcoins.api.error
 
 import com.bitcoins.api.security.RequestIdFilter
+import com.bitcoins.application.account.DepositError
+import com.bitcoins.application.account.GetBalanceError
 import com.bitcoins.application.identity.LoginError
 import com.bitcoins.application.identity.RegisterCustomerError
+import com.bitcoins.domain.account.OperationAmountError
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
 import com.bitcoins.shared.contracts.ApiJson
@@ -23,6 +26,8 @@ import java.time.Duration
  * todos por aqui.
  */
 @Component
+// Único mapeador por decisão do plano: uma função por erro de caso de uso, com `when` exaustivo.
+@Suppress("TooManyFunctions")
 class ErrorResponseMapper {
     fun toResponse(
         code: ErrorCode,
@@ -73,6 +78,23 @@ class ErrorResponseMapper {
             }
         }
 
+    /**
+     * Erros do depósito. `InvalidAmount` vem do domínio, que repete as regras de formato já
+     * aplicadas na borda; só ocorre se a validação Jakarta for contornada.
+     */
+    fun toResponse(error: DepositError): ResponseEntity<ErrorResponse> =
+        when (error) {
+            is DepositError.InvalidAmount -> validationFailed(AMOUNT, error.reason.toFieldErrorCode())
+            DepositError.OperationInProgress -> toResponse(ErrorCode.OPERATION_IN_PROGRESS)
+            DepositError.IdempotencyKeyReused -> toResponse(ErrorCode.IDEMPOTENCY_KEY_REUSED)
+            DepositError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
+        }
+
+    fun toResponse(error: GetBalanceError): ResponseEntity<ErrorResponse> =
+        when (error) {
+            GetBalanceError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
+        }
+
     /** Escreve a resposta de erro fora do Spring MVC (filtros de segurança). */
     fun writeTo(
         response: HttpServletResponse,
@@ -105,6 +127,7 @@ class ErrorResponseMapper {
             ErrorCode.INSUFFICIENT_BALANCE,
             ErrorCode.AMOUNT_BELOW_MINIMUM_FRACTION,
             ErrorCode.AMOUNT_EXCEEDS_POSITION,
+            ErrorCode.IDEMPOTENCY_KEY_REUSED,
             -> HttpStatus.UNPROCESSABLE_CONTENT
 
             ErrorCode.QUOTE_UNAVAILABLE,
@@ -120,11 +143,19 @@ class ErrorResponseMapper {
             ErrorCode.INTERNAL_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR
         }
 
-    private fun validationFailed(
+    /** `VALIDATION_FAILED` de um único campo, inclusive de cabeçalho (`Idempotency-Key`). */
+    fun validationFailed(
         field: String,
         code: FieldErrorCode,
     ): ResponseEntity<ErrorResponse> =
         toResponse(ErrorCode.VALIDATION_FAILED, listOf(FieldError(field, code, code.message)))
+
+    private fun OperationAmountError.toFieldErrorCode(): FieldErrorCode =
+        when (this) {
+            OperationAmountError.NotPositive -> FieldErrorCode.AMOUNT_NOT_POSITIVE
+            OperationAmountError.TooManyDecimals -> FieldErrorCode.AMOUNT_TOO_MANY_DECIMALS
+            OperationAmountError.AboveLimit -> FieldErrorCode.AMOUNT_ABOVE_LIMIT
+        }
 
     /** Segundos inteiros, arredondados para cima: o cliente nunca tenta antes do fim do bloqueio. */
     private fun retryAfterSeconds(remaining: Duration): String {
@@ -147,4 +178,8 @@ class ErrorResponseMapper {
             fields = fields,
             requestId = MDC.get(RequestIdFilter.MDC_KEY).orEmpty(),
         )
+
+    private companion object {
+        const val AMOUNT = "amount"
+    }
 }

@@ -2,6 +2,7 @@ package com.bitcoins.frontend.app
 
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.window.ComposeViewport
+import com.bitcoins.frontend.data.HttpAccountApi
 import com.bitcoins.frontend.data.HttpIdentityApi
 import com.bitcoins.frontend.data.browserApiClient
 import com.bitcoins.frontend.state.session.BrowserSessionStorage
@@ -21,6 +22,7 @@ fun main() {
         AppDependencies(
             sessionStore = sessionStore,
             identityApi = HttpIdentityApi(apiClient),
+            accountApi = HttpAccountApi(apiClient),
         )
     ComposeViewport(viewportContainerId = "app") {
         App(dependencies)

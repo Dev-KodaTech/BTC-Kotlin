@@ -52,10 +52,12 @@ class ApiClient(
         body: B,
         bodySerializer: KSerializer<B>,
         responseSerializer: KSerializer<T>,
+        headers: Map<String, String> = emptyMap(),
     ): ApiResult<T> =
         execute(responseSerializer) {
             method = HttpMethod.Post
             route(path)
+            headers.forEach { (name, value) -> header(name, value) }
             setBody(TextContent(ApiJson.encodeToString(bodySerializer, body), ContentType.Application.Json))
         }
 

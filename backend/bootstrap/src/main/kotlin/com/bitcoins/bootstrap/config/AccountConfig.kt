@@ -1,0 +1,81 @@
+package com.bitcoins.bootstrap.config
+
+import com.bitcoins.application.account.AccountRepository
+import com.bitcoins.application.account.Deposit
+import com.bitcoins.application.account.DepositResult
+import com.bitcoins.application.account.FinancialLedger
+import com.bitcoins.application.account.GetBalance
+import com.bitcoins.application.identity.CustomerRepository
+import com.bitcoins.application.notification.EventPublisher
+import com.bitcoins.application.shared.Clock
+import com.bitcoins.application.shared.IdempotencyStore
+import com.bitcoins.application.shared.IdempotentOperation
+import com.bitcoins.application.shared.TransactionRunner
+import com.bitcoins.infrastructure.persistence.account.JpaAccountRepository
+import com.bitcoins.infrastructure.persistence.account.JpaFinancialLedger
+import com.bitcoins.infrastructure.persistence.idempotency.DepositResultCodec
+import com.bitcoins.infrastructure.persistence.idempotency.IdempotencyKeyPurge
+import com.bitcoins.infrastructure.persistence.idempotency.JpaIdempotencyStore
+import jakarta.persistence.EntityManagerFactory
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.jdbc.core.JdbcTemplate
+import org.springframework.orm.jpa.SharedEntityManagerCreator
+import org.springframework.scheduling.annotation.Scheduled
+
+/** Expurgo de hora em hora das chaves de idempotência com mais de 24 horas (FR-055). */
+class IdempotencyKeyPurgeJob(
+    private val purge: IdempotencyKeyPurge,
+) {
+    @Scheduled(cron = "0 15 * * * *", zone = "America/Sao_Paulo")
+    fun purgeExpired() {
+        purge.purgeExpired()
+    }
+}
+
+/** Composição do contexto de conta: adaptadores de conta e extrato, casos de uso de saldo e depósito. */
+@Configuration(proxyBeanMethods = false)
+class AccountConfig {
+    @Bean
+    fun accountRepository(entityManagerFactory: EntityManagerFactory): AccountRepository =
+        JpaAccountRepository(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory))
+
+    @Bean
+    fun financialLedger(entityManagerFactory: EntityManagerFactory): FinancialLedger =
+        JpaFinancialLedger(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory))
+
+    @Bean
+    fun depositIdempotencyStore(
+        entityManagerFactory: EntityManagerFactory,
+        clock: Clock,
+    ): IdempotencyStore<DepositResult> =
+        JpaIdempotencyStore(
+            SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory),
+            IdempotentOperation.DEPOSIT,
+            DepositResultCodec,
+            clock,
+        )
+
+    @Bean
+    fun idempotencyKeyPurge(
+        jdbc: JdbcTemplate,
+        clock: Clock,
+    ): IdempotencyKeyPurge = IdempotencyKeyPurge(jdbc, clock)
+
+    @Bean
+    fun idempotencyKeyPurgeJob(purge: IdempotencyKeyPurge): IdempotencyKeyPurgeJob = IdempotencyKeyPurgeJob(purge)
+
+    @Bean
+    fun deposit(
+        accounts: AccountRepository,
+        customers: CustomerRepository,
+        ledger: FinancialLedger,
+        events: EventPublisher,
+        keys: IdempotencyStore<DepositResult>,
+        transactions: TransactionRunner,
+        clock: Clock,
+    ): Deposit = Deposit(accounts, customers, ledger, events, keys, transactions, clock)
+
+    @Bean
+    fun getBalance(accounts: AccountRepository): GetBalance = GetBalance(accounts)
+}

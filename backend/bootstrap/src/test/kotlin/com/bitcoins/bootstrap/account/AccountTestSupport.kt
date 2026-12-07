@@ -1,0 +1,70 @@
+package com.bitcoins.bootstrap.account
+
+import com.bitcoins.shared.constants.ApiHeaders
+import com.bitcoins.shared.contracts.ApiJson
+import com.bitcoins.shared.contracts.CustomerResponse
+import com.bitcoins.shared.contracts.LoginResponse
+import org.springframework.http.HttpHeaders
+import org.springframework.http.MediaType
+import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.MvcResult
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import java.util.UUID
+
+/** Cliente cadastrado e autenticado pela API, pronto para chamar as rotas protegidas. */
+data class AuthenticatedCustomer(
+    val id: UUID,
+    val email: String,
+    val token: String,
+)
+
+/** Chamadas de cadastro, login, saldo e depósito pela API, como o frontend as faz. */
+class AccountApiClient(
+    private val mockMvc: MockMvc,
+) {
+    fun registerAndLogin(
+        email: String,
+        name: String = "Ana Souza",
+    ): AuthenticatedCustomer {
+        val password = "senha-segura"
+        val registered =
+            send(post("/api/v1/customers"), """{"name":"$name","email":"$email","password":"$password"}""")
+        val customer = ApiJson.decodeFromString(CustomerResponse.serializer(), registered.body())
+        val login = send(post("/api/v1/auth/login"), """{"email":"$email","password":"$password"}""")
+        val token = ApiJson.decodeFromString(LoginResponse.serializer(), login.body()).accessToken
+        return AuthenticatedCustomer(UUID.fromString(customer.id), email, token)
+    }
+
+    /** Cada chamada é uma nova intenção de depósito: sem [idempotencyKey], gera uma chave nova. */
+    fun deposit(
+        token: String?,
+        body: String,
+        idempotencyKey: String? = UUID.randomUUID().toString(),
+    ): MvcResult {
+        val request = post("/api/v1/account/deposits")
+        idempotencyKey?.let { request.header(ApiHeaders.IDEMPOTENCY_KEY, it) }
+        return send(request, body, token)
+    }
+
+    fun deposit(
+        customer: AuthenticatedCustomer,
+        amount: String,
+        idempotencyKey: String? = UUID.randomUUID().toString(),
+    ): MvcResult = deposit(customer.token, """{"amount":"$amount"}""", idempotencyKey)
+
+    fun balance(token: String?): MvcResult = send(get("/api/v1/account/balance"), body = null, token)
+
+    private fun send(
+        request: MockHttpServletRequestBuilder,
+        body: String?,
+        token: String? = null,
+    ): MvcResult {
+        token?.let { request.header(HttpHeaders.AUTHORIZATION, "Bearer $it") }
+        body?.let { request.contentType(MediaType.APPLICATION_JSON).content(it) }
+        return mockMvc.perform(request).andReturn()
+    }
+}
+
+fun MvcResult.body(): String = response.getContentAsString(Charsets.UTF_8)

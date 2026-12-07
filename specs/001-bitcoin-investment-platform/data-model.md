@@ -183,6 +183,31 @@ America/Sao_Paulo. É a **única** consulta sem `customerId` sobre dados de clie
 | `reason` | String | causa técnica resumida, sem segredos nem corpo do email; máx. 500 caracteres (texto maior é truncado na criação) |
 | `failedAt` | Instant | — |
 
+### 2.9 IdempotencyKey (contexto `shared` da aplicação)
+
+Chave de idempotência de depósito, compra e venda (FR-055). Não é entidade de domínio: é um
+recibo da operação efetivada, gravado pelo caso de uso na mesma transação da operação.
+
+| Campo | Tipo | Regra |
+|---|---|---|
+| `customerId` | `CustomerId` | a chave vale por cliente |
+| `key` | UUID | gerada pelo cliente; única por cliente |
+| `operation` | `DEPOSIT` \| `PURCHASE` \| `SALE` | tipo da operação de origem |
+| `amount` | `Money` | valor pedido; comparado numericamente (`100` = `100.00`) |
+| `operationId` | `OperationId` | operação efetivada |
+| `result` | resultado do caso de uso | devolvido sem mudança quando o pedido se repete |
+| `createdAt` | Instant | lembrada por no mínimo 24 horas |
+
+Regras:
+
+- O caso de uso lê a chave **depois de travar a conta**. Um pedido repetido enquanto o original
+  está em andamento espera o lock e então encontra a chave gravada; se a espera passar de 5 s, é
+  `OPERATION_IN_PROGRESS`, como qualquer outra operação concorrente (FR-052).
+- Chave encontrada com a mesma operação e o mesmo valor: devolve `result` marcado como repetido,
+  sem gravar nada. Com outra operação ou outro valor: `IdempotencyKeyReused`, sem gravar nada.
+- Só operações efetivadas gravam a chave: uma recusa (validação, saldo, cotação, lock) desfaz a
+  transação e a chave continua livre.
+
 ## 3. Esquema relacional (PostgreSQL)
 
 ```text
@@ -191,6 +216,7 @@ customer 1 ── * investment ── 0..1 investment (source_investment_id)
 customer 1 ── * ledger_entry ── 0..1 investment
 customer 1 ── * outbox_event
 customer 1 ── * notification_failure
+customer 1 ── * idempotency_key
 quote_history_point   (global, sem customer_id)
 ```
 
@@ -300,6 +326,23 @@ marca, apenas a primeira grava (FR-044). `CHECK` adicional garante que `mark_at`
 
 Gravação com `ON CONFLICT (event_id) DO NOTHING` (reentrega do Kafka não duplica o registro).
 
+### idempotency_key
+
+| Coluna | Tipo | Restrições |
+|---|---|---|
+| `customer_id` | UUID | NOT NULL, FK → customer; PK com `idempotency_key` |
+| `idempotency_key` | UUID | NOT NULL; PK com `customer_id` |
+| `operation_type` | VARCHAR(8) | NOT NULL, `CHECK (operation_type IN ('DEPOSIT','PURCHASE','SALE'))` |
+| `amount` | NUMERIC(19,2) | NOT NULL, `CHECK (amount > 0)` |
+| `operation_id` | UUID | NOT NULL |
+| `response` | TEXT | NOT NULL (JSON do resultado da operação) |
+| `created_at` | TIMESTAMPTZ | NOT NULL |
+
+- Inserida **na mesma transação** da operação, depois do lançamento e do evento.
+- Índice `(created_at)` para o expurgo: um job de hora em hora remove as linhas com mais de 24
+  horas. O `DELETE` é idempotente e roda em todas as réplicas.
+- Migration própria, `V2_1__idempotency_key.sql`, entre a V2 e a V3 de investimentos.
+
 ## 4. Chaves do Redis
 
 | Chave | Valor | TTL | Uso |
@@ -343,6 +386,8 @@ um contrato público; fica documentado aqui e não em `contracts/`.
 | Valor decimal com até 2 casas, positivo, até 10.000.000,00 | sim | `OperationAmount` garante o invariante |
 | Datas do extrato bem formadas | sim | `from <= to` (`InvalidPeriod`) |
 | `page >= 0`, `1 <= size <= 100` | sim | — |
+| Cabeçalho `Idempotency-Key` presente e em formato UUID | só na `api` (o frontend gera a chave) | — |
+| Mesma chave só para o mesmo pedido | — | caso de uso (`IdempotencyKeyReused`) |
 | Email único | — | restrição do banco convertida em `EmailAlreadyRegistered` |
 | Saldo suficiente, posição suficiente, fração mínima | — | `Account`, `InvestmentPosition`, `Investment` |
 | Cotação válida (`0 < buy <= sell`) | — | `Quote` |
