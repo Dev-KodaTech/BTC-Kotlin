@@ -1,8 +1,12 @@
 package com.bitcoins.infrastructure.persistence.account
 
 import com.bitcoins.application.account.FinancialLedger
+import com.bitcoins.application.account.LedgerPage
+import com.bitcoins.application.account.StatementPageRequest
 import com.bitcoins.application.shared.DependencyUnavailable
 import com.bitcoins.domain.account.LedgerEntry
+import com.bitcoins.domain.account.StatementPeriod
+import com.bitcoins.domain.shared.CustomerId
 import com.bitcoins.domain.shared.Outcome
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
@@ -10,6 +14,7 @@ import jakarta.persistence.EntityManager
 import jakarta.persistence.Id
 import jakarta.persistence.PersistenceException
 import jakarta.persistence.Table
+import jakarta.persistence.TypedQuery
 import org.hibernate.annotations.Immutable
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataAccessException
@@ -67,7 +72,10 @@ class LedgerEntryEntity(
     }
 }
 
-/** Extrato sobre JPA: somente inserção (data-model.md seção 2.5). */
+/**
+ * Extrato sobre JPA: somente inserção e leitura (data-model.md seção 2.5). A leitura paginada filtra
+ * pelo `customerId` (FR-009) e usa o índice `(customer_id, occurred_at DESC, sequence DESC)`.
+ */
 class JpaFinancialLedger(
     private val entityManager: EntityManager,
 ) : FinancialLedger {
@@ -84,11 +92,78 @@ class JpaFinancialLedger(
             failed(entry, exception)
         }
 
+    override fun findPage(
+        customerId: CustomerId,
+        period: StatementPeriod,
+        request: StatementPageRequest,
+    ): Outcome<LedgerPage, DependencyUnavailable> =
+        try {
+            val total = count(customerId, period)
+            val offset = request.page.toLong() * request.size
+            // Página além da última: sem consulta dos itens (e sem estourar o deslocamento em Int).
+            val entries = if (offset >= total) emptyList() else items(customerId, period, offset.toInt(), request.size)
+            Outcome.Success(LedgerPage(entries, total))
+        } catch (exception: PersistenceException) {
+            readFailed(customerId, exception)
+        } catch (exception: DataAccessException) {
+            readFailed(customerId, exception)
+        } catch (exception: IllegalStateException) {
+            readFailed(customerId, exception)
+        }
+
+    private fun count(
+        customerId: CustomerId,
+        period: StatementPeriod,
+    ): Long =
+        entityManager
+            .createQuery("SELECT COUNT(e) FROM LedgerEntryEntity e ${where(period)}", java.lang.Long::class.java)
+            .bind(customerId, period)
+            .singleResult
+            .toLong()
+
+    private fun items(
+        customerId: CustomerId,
+        period: StatementPeriod,
+        offset: Int,
+        size: Int,
+    ): List<LedgerEntry> =
+        entityManager
+            .createQuery(
+                "SELECT e FROM LedgerEntryEntity e ${where(period)} ORDER BY e.occurredAt DESC, e.sequence DESC",
+                LedgerEntryEntity::class.java,
+            ).bind(customerId, period)
+            .setFirstResult(offset)
+            .setMaxResults(size)
+            .resultList
+            .map(LedgerEntryMapper::toDomain)
+
+    private fun where(period: StatementPeriod): String =
+        "WHERE e.customerId = :customerId AND e.occurredAt < :end" +
+            if (period.start != null) " AND e.occurredAt >= :start" else ""
+
+    private fun <T> TypedQuery<T>.bind(
+        customerId: CustomerId,
+        period: StatementPeriod,
+    ): TypedQuery<T> {
+        setParameter("customerId", customerId.value)
+        setParameter("end", period.end)
+        period.start?.let { setParameter("start", it) }
+        return this
+    }
+
     private fun failed(
         entry: LedgerEntry,
         exception: RuntimeException,
     ): Outcome<Unit, DependencyUnavailable> {
         logger.error("Falha ao inserir o lançamento {} da operação {}", entry.type, entry.operationId, exception)
+        return Outcome.Failure(DependencyUnavailable)
+    }
+
+    private fun readFailed(
+        customerId: CustomerId,
+        exception: RuntimeException,
+    ): Outcome<LedgerPage, DependencyUnavailable> {
+        logger.error("Falha ao ler o extrato do cliente {}", customerId, exception)
         return Outcome.Failure(DependencyUnavailable)
     }
 }

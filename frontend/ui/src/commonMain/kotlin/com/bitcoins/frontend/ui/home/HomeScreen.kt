@@ -49,6 +49,7 @@ class HomeActions(
     val onGoToPurchase: () -> Unit,
     val onGoToSale: () -> Unit,
     val onGoToPosition: () -> Unit,
+    val onGoToStatement: () -> Unit,
 )
 
 @Composable
@@ -75,6 +76,7 @@ private fun HomeContent(
         PrimaryButton(text = "Comprar bitcoin", onClick = actions.onGoToPurchase)
         PrimaryButton(text = "Vender bitcoin", onClick = actions.onGoToSale)
         PrimaryButton(text = "Meus investimentos", onClick = actions.onGoToPosition)
+        PrimaryButton(text = "Extrato", onClick = actions.onGoToStatement)
     }
 }
 

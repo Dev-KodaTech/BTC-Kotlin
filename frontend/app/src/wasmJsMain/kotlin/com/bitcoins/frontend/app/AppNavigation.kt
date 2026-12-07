@@ -33,6 +33,7 @@ import com.bitcoins.frontend.data.IdentityApi
 import com.bitcoins.frontend.data.QuotationApi
 import com.bitcoins.frontend.data.TradingApi
 import com.bitcoins.frontend.state.account.DepositViewModel
+import com.bitcoins.frontend.state.account.StatementViewModel
 import com.bitcoins.frontend.state.home.HomeViewModel
 import com.bitcoins.frontend.state.identity.LoginViewModel
 import com.bitcoins.frontend.state.identity.RegisterViewModel
@@ -42,6 +43,7 @@ import com.bitcoins.frontend.state.trading.PositionViewModel
 import com.bitcoins.frontend.state.trading.PurchaseViewModel
 import com.bitcoins.frontend.state.trading.SaleViewModel
 import com.bitcoins.frontend.ui.account.DepositScreen
+import com.bitcoins.frontend.ui.account.StatementScreen
 import com.bitcoins.frontend.ui.home.HomeActions
 import com.bitcoins.frontend.ui.home.HomeScreen
 import com.bitcoins.frontend.ui.identity.LoginScreen
@@ -87,6 +89,9 @@ data object SaleRoute
 
 @Serializable
 data object PositionRoute
+
+@Serializable
+data object StatementRoute
 
 @OptIn(ExperimentalResourceApi::class)
 @Composable
@@ -153,7 +158,7 @@ private fun AppNavigation(dependencies: AppDependencies) {
     }
 }
 
-/** Telas da área logada: início, depósito, compra, venda e posição. */
+/** Telas da área logada: início, depósito, compra, venda, posição e extrato. */
 private fun NavGraphBuilder.customerArea(
     dependencies: AppDependencies,
     navController: NavHostController,
@@ -169,6 +174,7 @@ private fun NavGraphBuilder.customerArea(
                     onGoToPurchase = { navController.navigate(PurchaseRoute) },
                     onGoToSale = { navController.navigate(SaleRoute) },
                     onGoToPosition = { navController.navigate(PositionRoute) },
+                    onGoToStatement = { navController.navigate(StatementRoute) },
                 ),
         )
     }
@@ -210,13 +216,19 @@ private fun NavGraphBuilder.customerArea(
             onBack = { navController.backToHome() },
         )
     }
+    composable<StatementRoute> {
+        StatementScreen(
+            viewModel = viewModel { StatementViewModel(dependencies.accountApi) },
+            onBack = { navController.backToHome() },
+        )
+    }
 }
 
 /**
  * Navegação guiada pela sessão: ao entrar, sai do login ou do cadastro para o início; ao terminar
  * (expirada ou saída), volta ao login. Nos dois casos o histórico é limpo, para o "voltar" não
  * reabrir a outra área. Com a sessão ativa, as telas da área logada (início, depósito, compra,
- * venda, posição) são mantidas.
+ * venda, posição, extrato) são mantidas.
  */
 @Composable
 private fun FollowSession(

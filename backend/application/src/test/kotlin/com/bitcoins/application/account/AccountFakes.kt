@@ -5,6 +5,7 @@ import com.bitcoins.application.shared.DependencyUnavailable
 import com.bitcoins.application.shared.FakeTransactionRunner
 import com.bitcoins.domain.account.Account
 import com.bitcoins.domain.account.LedgerEntry
+import com.bitcoins.domain.account.StatementPeriod
 import com.bitcoins.domain.notification.NotificationEvent
 import com.bitcoins.domain.shared.CustomerId
 import com.bitcoins.domain.shared.Outcome
@@ -52,12 +53,23 @@ class InMemoryAccountRepository(
         if (unavailable) Outcome.Failure(DependencyUnavailable) else Outcome.Success(block())
 }
 
-/** Extrato em memória; registra se cada inserção ocorreu dentro da transação. */
+/** Uma leitura paginada do extrato, como o caso de uso a pediu. */
+data class LedgerPageRead(
+    val customerId: CustomerId,
+    val period: StatementPeriod,
+    val request: StatementPageRequest,
+)
+
+/**
+ * Extrato em memória; registra se cada inserção ocorreu dentro da transação. A leitura paginada
+ * segue a ordem do adaptador real: `occurredAt DESC` e, no empate, a inserção mais recente primeiro.
+ */
 class InMemoryFinancialLedger(
     private val transactions: FakeTransactionRunner,
 ) : FinancialLedger {
     val entries = mutableListOf<LedgerEntry>()
     val appendedInTransaction = mutableListOf<Boolean>()
+    val pageReads = mutableListOf<LedgerPageRead>()
     var unavailable = false
 
     override fun append(entry: LedgerEntry): Outcome<Unit, DependencyUnavailable> {
@@ -65,6 +77,26 @@ class InMemoryFinancialLedger(
         entries += entry
         appendedInTransaction += transactions.active
         return Outcome.Success(Unit)
+    }
+
+    override fun findPage(
+        customerId: CustomerId,
+        period: StatementPeriod,
+        request: StatementPageRequest,
+    ): Outcome<LedgerPage, DependencyUnavailable> {
+        pageReads += LedgerPageRead(customerId, period, request)
+        if (unavailable) return Outcome.Failure(DependencyUnavailable)
+        val matching =
+            entries
+                .withIndex()
+                .filter { (_, entry) -> entry.customerId == customerId && period.contains(entry.occurredAt) }
+                .sortedWith(
+                    compareByDescending<IndexedValue<LedgerEntry>> { it.value.occurredAt }
+                        .thenByDescending { it.index },
+                ).map { it.value }
+        val offset = request.page.toLong() * request.size
+        val items = if (offset >= matching.size) emptyList() else matching.drop(offset.toInt()).take(request.size)
+        return Outcome.Success(LedgerPage(items, matching.size.toLong()))
     }
 }
 

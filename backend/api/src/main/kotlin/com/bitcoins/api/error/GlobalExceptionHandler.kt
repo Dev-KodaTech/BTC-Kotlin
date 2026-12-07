@@ -12,7 +12,9 @@ import org.springframework.web.HttpMediaTypeNotSupportedException
 import org.springframework.web.HttpRequestMethodNotSupportedException
 import org.springframework.web.bind.MethodArgumentNotValidException
 import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.method.annotation.HandlerMethodValidationException
 import org.springframework.web.servlet.NoHandlerFoundException
 import org.springframework.web.servlet.resource.NoResourceFoundException
 
@@ -28,15 +30,38 @@ class GlobalExceptionHandler(
 
     @ExceptionHandler(MethodArgumentNotValidException::class)
     fun handleValidation(exception: MethodArgumentNotValidException): ResponseEntity<ErrorResponse> {
-        val fields =
-            exception.bindingResult.fieldErrors.mapNotNull { error ->
-                val code = FieldErrorCode.entries.find { it.name == error.defaultMessage }
-                if (code == null) {
-                    logger.error("Constraint sem FieldErrorCode no campo {}: {}", error.field, error.defaultMessage)
-                }
-                code?.let { FieldError(field = error.field, code = it, message = it.message) }
-            }
+        val fields = exception.bindingResult.fieldErrors.mapNotNull { fieldError(it.field, it.defaultMessage) }
         return mapper.toResponse(ErrorCode.VALIDATION_FAILED, fields)
+    }
+
+    /**
+     * Constraints aplicadas direto nos parâmetros do controller (query do extrato; research.md R-08).
+     * O campo é o nome do `@RequestParam`; os campos seguem a ordem dos parâmetros do método.
+     */
+    @ExceptionHandler(HandlerMethodValidationException::class)
+    fun handleParameterValidation(exception: HandlerMethodValidationException): ResponseEntity<ErrorResponse> {
+        val fields =
+            exception.parameterValidationResults
+                .sortedBy { it.methodParameter.parameterIndex }
+                .flatMap { result ->
+                    val name =
+                        result.methodParameter
+                            .getParameterAnnotation(RequestParam::class.java)
+                            ?.name
+                            ?.takeIf { it.isNotEmpty() }
+                            ?: result.methodParameter.parameterName.orEmpty()
+                    result.resolvableErrors.mapNotNull { error -> fieldError(name, error.defaultMessage) }
+                }
+        return mapper.toResponse(ErrorCode.VALIDATION_FAILED, fields)
+    }
+
+    private fun fieldError(
+        field: String,
+        message: String?,
+    ): FieldError? {
+        val code = FieldErrorCode.entries.find { it.name == message }
+        if (code == null) logger.error("Constraint sem FieldErrorCode no campo {}: {}", field, message)
+        return code?.let { FieldError(field = field, code = it, message = it.message) }
     }
 
     @ExceptionHandler(HttpMessageNotReadableException::class)

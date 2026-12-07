@@ -3,6 +3,7 @@ package com.bitcoins.api.error
 import com.bitcoins.api.security.RequestIdFilter
 import com.bitcoins.application.account.DepositError
 import com.bitcoins.application.account.GetBalanceError
+import com.bitcoins.application.account.GetStatementError
 import com.bitcoins.application.identity.LoginError
 import com.bitcoins.application.identity.RegisterCustomerError
 import com.bitcoins.application.quotation.GetCurrentQuoteError
@@ -125,6 +126,18 @@ class ErrorResponseMapper {
     fun toResponse(error: GetPositionError): ResponseEntity<ErrorResponse> =
         when (error) {
             GetPositionError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
+        }
+
+    /**
+     * Erros do extrato. `InvalidPage` e `InvalidPageSize` vêm do caso de uso, que repete as regras
+     * de formato já aplicadas na borda; só ocorrem se a validação Jakarta for contornada.
+     */
+    fun toResponse(error: GetStatementError): ResponseEntity<ErrorResponse> =
+        when (error) {
+            GetStatementError.InvalidPeriod -> toResponse(ErrorCode.INVALID_PERIOD)
+            GetStatementError.InvalidPage -> validationFailed("page", FieldErrorCode.INVALID_PAGE)
+            GetStatementError.InvalidPageSize -> validationFailed("size", FieldErrorCode.INVALID_PAGE_SIZE)
+            GetStatementError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
         }
 
     fun toResponse(error: GetBalanceError): ResponseEntity<ErrorResponse> =

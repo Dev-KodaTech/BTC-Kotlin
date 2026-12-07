@@ -20,7 +20,10 @@ data class AuthenticatedCustomer(
     val token: String,
 )
 
-/** Chamadas de cadastro, login, saldo, cotação, depósito, compra, venda e posição pela API, como o frontend as faz. */
+/**
+ * Chamadas de cadastro, login, saldo, cotação, depósito, compra, venda, posição e extrato pela API,
+ * como o frontend as faz.
+ */
 class AccountApiClient(
     private val mockMvc: MockMvc,
 ) {
@@ -93,6 +96,12 @@ class AccountApiClient(
     fun balance(token: String?): MvcResult = send(get("/api/v1/account/balance"), body = null, token)
 
     fun currentQuote(token: String?): MvcResult = send(get("/api/v1/quotes/current"), body = null, token)
+
+    /** [query] sem o `?`, por exemplo `from=2026-12-01&page=1`; vazio para o extrato padrão. */
+    fun statement(
+        token: String?,
+        query: String = "",
+    ): MvcResult = send(get("/api/v1/statement" + if (query.isEmpty()) "" else "?$query"), body = null, token)
 
     private fun send(
         request: MockHttpServletRequestBuilder,

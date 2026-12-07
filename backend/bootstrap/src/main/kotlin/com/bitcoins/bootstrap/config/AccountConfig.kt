@@ -5,6 +5,7 @@ import com.bitcoins.application.account.Deposit
 import com.bitcoins.application.account.DepositResult
 import com.bitcoins.application.account.FinancialLedger
 import com.bitcoins.application.account.GetBalance
+import com.bitcoins.application.account.GetStatement
 import com.bitcoins.application.identity.CustomerRepository
 import com.bitcoins.application.notification.EventPublisher
 import com.bitcoins.application.shared.Clock
@@ -33,7 +34,7 @@ class IdempotencyKeyPurgeJob(
     }
 }
 
-/** Composição do contexto de conta: adaptadores de conta e extrato, casos de uso de saldo e depósito. */
+/** Composição do contexto de conta: adaptadores de conta e extrato, casos de uso de saldo, depósito e extrato. */
 @Configuration(proxyBeanMethods = false)
 class AccountConfig {
     @Bean
@@ -78,4 +79,10 @@ class AccountConfig {
 
     @Bean
     fun getBalance(accounts: AccountRepository): GetBalance = GetBalance(accounts)
+
+    @Bean
+    fun getStatement(
+        ledger: FinancialLedger,
+        clock: Clock,
+    ): GetStatement = GetStatement(ledger, clock)
 }
