@@ -1,0 +1,55 @@
+name: frontend
+
+# Mudanças em /shared também afetam o frontend (Composite Build, research.md R-10).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - "shared/**"
+      - ".github/workflows/frontend.yml"
+      - ".github/scripts/check-version-alignment.sh"
+  pull_request:
+    paths:
+      - "frontend/**"
+      - "shared/**"
+      - ".github/workflows/frontend.yml"
+      - ".github/scripts/check-version-alignment.sh"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Alinhamento de versões (Kotlin e kotlinx.serialization)
+        working-directory: .
+        run: .github/scripts/check-version-alignment.sh
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Lint (ktlint + detekt)
+        run: ./gradlew ktlintCheck detekt
+
+      - name: Testes (ViewModels, wasmJsNodeTest)
+        run: ./gradlew check
+
+      - name: Build
+        run: ./gradlew assemble
+
+      # A publicação da imagem no GitHub Container Registry entra em T143.

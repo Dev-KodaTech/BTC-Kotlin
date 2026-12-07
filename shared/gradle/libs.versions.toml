@@ -1,0 +1,21 @@
+# Catálogo do build /shared. As chaves `kotlin` e `kotlinx-serialization` devem ser iguais
+# nos três builds (verificado por .github/scripts/check-version-alignment.sh, research.md R-10).
+
+[versions]
+kotlin = "2.4.21"
+kotlinx-serialization = "1.13.0"
+kotlinx-datetime = "0.8.0"
+js-joda-timezone = "3.2.1"
+ktlint-engine = "1.8.0"
+ktlint-gradle = "14.2.0"
+detekt = "2.0.0-alpha.7"
+
+[libraries]
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
+kotlinx-datetime = { module = "org.jetbrains.kotlinx:kotlinx-datetime", version.ref = "kotlinx-datetime" }
+
+[plugins]
+kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint-gradle" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }

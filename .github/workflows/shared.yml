@@ -1,0 +1,50 @@
+name: shared
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "shared/**"
+      - ".github/workflows/shared.yml"
+      - ".github/scripts/check-version-alignment.sh"
+  pull_request:
+    paths:
+      - "shared/**"
+      - ".github/workflows/shared.yml"
+      - ".github/scripts/check-version-alignment.sh"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: shared
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Alinhamento de versões (Kotlin e kotlinx.serialization)
+        working-directory: .
+        run: .github/scripts/check-version-alignment.sh
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Lint (ktlint + detekt)
+        run: ./gradlew ktlintCheck detekt
+
+      - name: Testes (jvmTest e wasmJsNodeTest)
+        run: ./gradlew check
+
+      - name: Build
+        run: ./gradlew assemble

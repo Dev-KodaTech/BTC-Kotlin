@@ -1,0 +1,28 @@
+# Gradle / Kotlin (os três builds)
+.gradle/
+build/
+out/
+.kotlin/
+!gradle/wrapper/gradle-wrapper.jar
+*.class
+*.log
+
+# Wasm / Node baixados pelo plugin do Kotlin (o kotlin-js-store/ com o yarn.lock é versionado)
+node_modules/
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+.fleet/
+
+# Ambiente e segredos
+.env
+.env.*
+!.env.example
+
+# Sistema operacional e temporários
+.DS_Store
+Thumbs.db
+*.tmp
+*.swp

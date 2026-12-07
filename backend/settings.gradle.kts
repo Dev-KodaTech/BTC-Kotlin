@@ -1,0 +1,24 @@
+pluginManagement {
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+    }
+}
+
+plugins {
+    // Provisiona o JDK 25 do jvmToolchain quando ele não está instalado.
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
+}
+
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+    }
+}
+
+rootProject.name = "backend"
+
+// /shared é consumido pela coordenada com.bitcoins:shared, substituída pelo build incluído (research.md R-10).
+includeBuild("../shared")
+
+include("domain", "application", "infrastructure", "api", "bootstrap")
