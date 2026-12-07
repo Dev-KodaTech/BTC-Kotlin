@@ -23,6 +23,9 @@ class InMemoryAccountRepository(
     var unavailable = false
     var lockTimeout = false
 
+    /** Executado ao pedir a trava: simula a espera por outra operação que segurava a conta. */
+    var onLock: () -> Unit = {}
+
     override fun open(customerId: CustomerId): Outcome<Unit, DependencyUnavailable> =
         available {
             opened += customerId
@@ -34,6 +37,7 @@ class InMemoryAccountRepository(
 
     override fun findForUpdate(customerId: CustomerId): Outcome<Account, LockAccountFailure> {
         lockedInTransaction += transactions?.active == true
+        onLock()
         return when {
             unavailable -> Outcome.Failure(LockAccountFailure.Unavailable)
             lockTimeout -> Outcome.Failure(LockAccountFailure.LockTimeout)

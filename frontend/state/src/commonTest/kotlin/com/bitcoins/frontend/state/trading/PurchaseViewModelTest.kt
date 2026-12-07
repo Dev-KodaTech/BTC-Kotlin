@@ -1,0 +1,277 @@
+package com.bitcoins.frontend.state.trading
+
+import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.account.FakeAccountApi
+import com.bitcoins.frontend.state.home.FakeQuotationApi
+import com.bitcoins.frontend.state.home.QuoteUiState
+import com.bitcoins.frontend.state.identity.apiError
+import com.bitcoins.shared.constants.ErrorCode
+import com.bitcoins.shared.constants.FieldErrorCode
+import com.bitcoins.shared.contracts.AmountRequest
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class PurchaseViewModelTest {
+    private val trading = FakeTradingApi()
+    private val accounts = FakeAccountApi()
+    private val quotes = FakeQuotationApi()
+    private var generatedKeys = 0
+    private lateinit var viewModel: PurchaseViewModel
+
+    @BeforeTest
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        viewModel = PurchaseViewModel(trading, accounts, quotes) { "chave-${generatedKeys++}" }
+    }
+
+    @AfterTest
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun refreshShowsTheCurrentQuoteAndTheBalance() =
+        runTest {
+            viewModel.refresh()
+
+            val state = viewModel.state.value
+            assertEquals("R$ 1.234,56", state.balance)
+            assertEquals(
+                QuoteUiState.Available(
+                    buyPrice = "R$ 263.899,00",
+                    sellPrice = "R$ 264.100,00",
+                    quotedAt = "07/12/2026 14:31",
+                    stale = false,
+                ),
+                state.quote,
+            )
+        }
+
+    @Test
+    fun staleOrUnavailableQuoteIsShownAsSuch() =
+        runTest {
+            quotes.result = ApiResult.Success(FakeQuotationApi.fresh.copy(stale = true))
+            viewModel.refresh()
+            assertEquals(true, (viewModel.state.value.quote as QuoteUiState.Available).stale)
+
+            quotes.result = apiError(ErrorCode.QUOTE_UNAVAILABLE)
+            viewModel.refresh()
+            assertEquals(QuoteUiState.Unavailable(ErrorCode.QUOTE_UNAVAILABLE.message), viewModel.state.value.quote)
+        }
+
+    @Test
+    fun typingDoesNotEstimateTheQuantity() =
+        runTest {
+            viewModel.refresh()
+
+            viewModel.onAmountChange("500.00")
+
+            // Nada é calculado no cliente: sem confirmação até a resposta da API (plan.md, Sem estimativa).
+            assertNull(viewModel.state.value.confirmation)
+            assertEquals(emptyList(), trading.purchaseRequests)
+        }
+
+    @Test
+    fun successShowsTheResultFromTheApiAndUpdatesTheBalance() =
+        runTest {
+            viewModel.refresh()
+            viewModel.onAmountChange("500.00")
+
+            viewModel.submit()
+
+            assertEquals(listOf(AmountRequest("500.00")), trading.purchaseRequests)
+            val state = viewModel.state.value
+            assertEquals(
+                PurchaseConfirmation(
+                    investedAmount = "R$ 500,00",
+                    btcQuantity = "0,00189000 BTC",
+                    price = "R$ 264.100,00",
+                    balance = "R$ 734,56",
+                    occurredAt = "07/12/2026 14:30",
+                ),
+                state.confirmation,
+            )
+            assertEquals("R$ 734,56", state.balance)
+            assertEquals("", state.amount)
+            assertNull(state.error)
+        }
+
+    @Test
+    fun invalidAmountIsShownWithoutCallingTheApi() =
+        runTest {
+            val cases =
+                mapOf(
+                    "" to FieldErrorCode.REQUIRED,
+                    "10,50" to FieldErrorCode.INVALID_AMOUNT_FORMAT,
+                    "0" to FieldErrorCode.AMOUNT_NOT_POSITIVE,
+                    "10.001" to FieldErrorCode.AMOUNT_TOO_MANY_DECIMALS,
+                    "10000000.01" to FieldErrorCode.AMOUNT_ABOVE_LIMIT,
+                )
+            cases.forEach { (amount, code) ->
+                viewModel.onAmountChange(amount)
+                viewModel.submit()
+                assertEquals(code.message, viewModel.state.value.amountError, "valor: $amount")
+            }
+            assertEquals(emptyList(), trading.purchaseRequests)
+        }
+
+    @Test
+    fun validationFailedFromTheApiIsShownOnTheField() =
+        runTest {
+            trading.purchaseResult =
+                apiError(ErrorCode.VALIDATION_FAILED, "amount" to FieldErrorCode.AMOUNT_ABOVE_LIMIT)
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+
+            assertEquals(FieldErrorCode.AMOUNT_ABOVE_LIMIT.message, viewModel.state.value.amountError)
+            assertNull(viewModel.state.value.error)
+        }
+
+    @Test
+    fun eachBusinessRefusalShowsItsMessageAndKeepsTheAmount() =
+        runTest {
+            val refusals =
+                listOf(
+                    ErrorCode.INSUFFICIENT_BALANCE,
+                    ErrorCode.AMOUNT_BELOW_MINIMUM_FRACTION,
+                    ErrorCode.QUOTE_UNAVAILABLE,
+                    ErrorCode.OPERATION_IN_PROGRESS,
+                    ErrorCode.IDEMPOTENCY_KEY_REUSED,
+                    ErrorCode.SERVICE_UNAVAILABLE,
+                    ErrorCode.INTERNAL_ERROR,
+                )
+            refusals.forEach { code ->
+                viewModel.onAmountChange("100")
+                trading.purchaseResult = apiError(code)
+
+                viewModel.submit()
+
+                val state = viewModel.state.value
+                assertEquals(code.message, state.error, "$code")
+                assertEquals("100", state.amount, "$code")
+                assertNull(state.confirmation, "$code")
+                assertEquals(false, state.submitting, "$code")
+            }
+        }
+
+    @Test
+    fun quoteUnavailableOnPurchaseAlsoMarksTheQuoteAsUnavailable() =
+        runTest {
+            viewModel.refresh()
+            trading.purchaseResult = apiError(ErrorCode.QUOTE_UNAVAILABLE)
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+
+            assertEquals(QuoteUiState.Unavailable(ErrorCode.QUOTE_UNAVAILABLE.message), viewModel.state.value.quote)
+        }
+
+    @Test
+    fun withoutAResponseTheCustomerCanRetrySafely() =
+        runTest {
+            listOf(ApiResult.NetworkFailure, ApiResult.UnexpectedResponse(502)).forEach { failure ->
+                viewModel.onAmountChange("100")
+                trading.purchaseResult = failure
+
+                viewModel.submit()
+
+                assertEquals(PurchaseViewModel.UNCONFIRMED, viewModel.state.value.error)
+                assertEquals("100", viewModel.state.value.amount)
+            }
+        }
+
+    @Test
+    fun failureToLoadBalanceOrQuoteIsShown() =
+        runTest {
+            accounts.balanceResult = ApiResult.NetworkFailure
+            quotes.result = ApiResult.NetworkFailure
+
+            viewModel.refresh()
+
+            assertNull(viewModel.state.value.balance)
+            assertEquals(UiMessages.NETWORK_FAILURE, viewModel.state.value.loadError)
+            assertEquals(QuoteUiState.Unavailable(UiMessages.NETWORK_FAILURE), viewModel.state.value.quote)
+        }
+
+    // Chave de idempotência (FR-055; T173)
+
+    @Test
+    fun eachNewPurchaseSendsANewKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+
+            assertEquals(listOf("chave-0", "chave-1"), trading.purchaseKeys)
+        }
+
+    @Test
+    fun withoutAConclusiveAnswerTheRetryReusesTheKey() =
+        runTest {
+            val inconclusive =
+                listOf(
+                    ApiResult.NetworkFailure,
+                    ApiResult.UnexpectedResponse(502),
+                    apiError(ErrorCode.OPERATION_IN_PROGRESS),
+                )
+            inconclusive.forEach { failure ->
+                trading.purchaseKeys.clear()
+                viewModel.onAmountChange("100")
+                trading.purchaseResult = failure
+                viewModel.submit()
+
+                trading.purchaseResult = ApiResult.Success(FakeTradingApi.purchase)
+                viewModel.submit()
+
+                assertEquals(2, trading.purchaseKeys.size, "$failure")
+                assertEquals(trading.purchaseKeys[0], trading.purchaseKeys[1], "$failure")
+            }
+        }
+
+    @Test
+    fun aRefusalOrAChangedAmountDiscardsTheKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            trading.purchaseResult = apiError(ErrorCode.INSUFFICIENT_BALANCE)
+            viewModel.submit()
+            viewModel.submit()
+
+            trading.purchaseResult = ApiResult.NetworkFailure
+            viewModel.submit()
+            viewModel.onAmountChange("150")
+            viewModel.submit()
+
+            assertEquals(listOf("chave-0", "chave-1", "chave-2", "chave-3"), trading.purchaseKeys)
+        }
+
+    @Test
+    fun aSecondSubmitWhileSendingIsIgnored() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            trading.gate = gate
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+            assertTrue(viewModel.state.value.submitting)
+            viewModel.submit()
+            gate.complete(Unit)
+
+            assertEquals(1, trading.purchaseRequests.size)
+            assertEquals(false, viewModel.state.value.submitting)
+        }
+}

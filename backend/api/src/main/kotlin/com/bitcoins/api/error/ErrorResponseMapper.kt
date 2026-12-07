@@ -6,6 +6,7 @@ import com.bitcoins.application.account.GetBalanceError
 import com.bitcoins.application.identity.LoginError
 import com.bitcoins.application.identity.RegisterCustomerError
 import com.bitcoins.application.quotation.GetCurrentQuoteError
+import com.bitcoins.application.trading.PurchaseError
 import com.bitcoins.domain.account.OperationAmountError
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
@@ -89,6 +90,21 @@ class ErrorResponseMapper {
             DepositError.OperationInProgress -> toResponse(ErrorCode.OPERATION_IN_PROGRESS)
             DepositError.IdempotencyKeyReused -> toResponse(ErrorCode.IDEMPOTENCY_KEY_REUSED)
             DepositError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
+        }
+
+    /**
+     * Erros da compra. `InvalidAmount` vem do domínio, que repete as regras de formato já aplicadas
+     * na borda; só ocorre se a validação Jakarta for contornada.
+     */
+    fun toResponse(error: PurchaseError): ResponseEntity<ErrorResponse> =
+        when (error) {
+            is PurchaseError.InvalidAmount -> validationFailed(AMOUNT, error.reason.toFieldErrorCode())
+            PurchaseError.InsufficientBalance -> toResponse(ErrorCode.INSUFFICIENT_BALANCE)
+            PurchaseError.AmountBelowMinimumFraction -> toResponse(ErrorCode.AMOUNT_BELOW_MINIMUM_FRACTION)
+            PurchaseError.QuoteUnavailable -> toResponse(ErrorCode.QUOTE_UNAVAILABLE)
+            PurchaseError.OperationInProgress -> toResponse(ErrorCode.OPERATION_IN_PROGRESS)
+            PurchaseError.IdempotencyKeyReused -> toResponse(ErrorCode.IDEMPOTENCY_KEY_REUSED)
+            PurchaseError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
         }
 
     fun toResponse(error: GetBalanceError): ResponseEntity<ErrorResponse> =

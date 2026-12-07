@@ -6,7 +6,11 @@ import com.bitcoins.application.shared.IdempotencyKey
 import com.bitcoins.application.shared.IdempotentOperation
 import com.bitcoins.application.shared.IdempotentRecord
 import com.bitcoins.application.shared.IdempotentRequest
+import com.bitcoins.application.trading.PurchaseResult
+import com.bitcoins.domain.shared.BitcoinAmount
+import com.bitcoins.domain.shared.BitcoinPrice
 import com.bitcoins.domain.shared.CustomerId
+import com.bitcoins.domain.shared.InvestmentId
 import com.bitcoins.domain.shared.Money
 import com.bitcoins.domain.shared.OperationId
 import com.bitcoins.domain.shared.Outcome
@@ -84,6 +88,27 @@ class JpaIdempotencyStoreTest : InfrastructureTestBase() {
         transactions.executeWithoutResult { deposits.record(ana, key, request, operationId, result) }
 
         assertEquals(Outcome.Success(IdempotentRecord(request, null)), purchases.find(ana, key))
+    }
+
+    @Test
+    fun `grava e le o resultado da compra, e a chave da compra nao vale para o deposito`() {
+        val purchases = JpaIdempotencyStore(entityManager, IdempotentOperation.PURCHASE, PurchaseResultCodec, clock)
+        val purchaseRequest = IdempotentRequest(IdempotentOperation.PURCHASE, money("500.00"))
+        val purchase =
+            PurchaseResult(
+                operationId = operationId,
+                investmentId = InvestmentId(UUID.fromString("5a1d2c3b-4e5f-4a6b-8c7d-9e0f1a2b3c4d")),
+                investedAmount = money("500.00"),
+                quantity = (BitcoinAmount.of(BigDecimal("0.00100000")) as Outcome.Success).value,
+                price = (BitcoinPrice.of(BigDecimal("500000.00")) as Outcome.Success).value,
+                balance = money("500.00"),
+                occurredAt = now,
+            )
+
+        transactions.executeWithoutResult { purchases.record(ana, key, purchaseRequest, operationId, purchase) }
+
+        assertEquals(Outcome.Success(IdempotentRecord(purchaseRequest, purchase)), purchases.find(ana, key))
+        assertEquals(Outcome.Success(IdempotentRecord(purchaseRequest, null)), deposits.find(ana, key))
     }
 
     @Test

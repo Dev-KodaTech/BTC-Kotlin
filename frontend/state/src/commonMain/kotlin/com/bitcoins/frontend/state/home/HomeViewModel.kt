@@ -94,7 +94,7 @@ class HomeViewModel(
             val quote =
                 when (result) {
                     is ApiResult.Success -> {
-                        result.value.toUiState()
+                        result.value.toQuoteUiState()
                     }
 
                     is ApiResult.ApiFailure -> {
@@ -112,12 +112,13 @@ class HomeViewModel(
             current.copy(quote = quote)
         }
     }
-
-    private fun QuoteResponse.toUiState(): QuoteUiState.Available =
-        QuoteUiState.Available(
-            buyPrice = BrFormat.reais(buyPrice),
-            sellPrice = BrFormat.reais(sellPrice),
-            quotedAt = runCatching { BrFormat.dateTime(Instant.parse(quotedAt)) }.getOrDefault(quotedAt),
-            stale = stale,
-        )
 }
+
+/** Cotação da API como a interface a mostra: preços em reais e data e hora em America/Sao_Paulo. */
+fun QuoteResponse.toQuoteUiState(): QuoteUiState.Available =
+    QuoteUiState.Available(
+        buyPrice = BrFormat.reais(buyPrice),
+        sellPrice = BrFormat.reais(sellPrice),
+        quotedAt = runCatching { BrFormat.dateTime(Instant.parse(quotedAt)) }.getOrDefault(quotedAt),
+        stale = stale,
+    )

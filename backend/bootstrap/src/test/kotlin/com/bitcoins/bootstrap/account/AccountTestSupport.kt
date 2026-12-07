@@ -20,7 +20,7 @@ data class AuthenticatedCustomer(
     val token: String,
 )
 
-/** Chamadas de cadastro, login, saldo e depósito pela API, como o frontend as faz. */
+/** Chamadas de cadastro, login, saldo, cotação, depósito e compra pela API, como o frontend as faz. */
 class AccountApiClient(
     private val mockMvc: MockMvc,
 ) {
@@ -54,7 +54,26 @@ class AccountApiClient(
         idempotencyKey: String? = UUID.randomUUID().toString(),
     ): MvcResult = deposit(customer.token, """{"amount":"$amount"}""", idempotencyKey)
 
+    /** Cada chamada é uma nova intenção de compra: sem [idempotencyKey], gera uma chave nova. */
+    fun purchase(
+        token: String?,
+        body: String,
+        idempotencyKey: String? = UUID.randomUUID().toString(),
+    ): MvcResult {
+        val request = post("/api/v1/investments/purchases")
+        idempotencyKey?.let { request.header(ApiHeaders.IDEMPOTENCY_KEY, it) }
+        return send(request, body, token)
+    }
+
+    fun purchase(
+        customer: AuthenticatedCustomer,
+        amount: String,
+        idempotencyKey: String? = UUID.randomUUID().toString(),
+    ): MvcResult = purchase(customer.token, """{"amount":"$amount"}""", idempotencyKey)
+
     fun balance(token: String?): MvcResult = send(get("/api/v1/account/balance"), body = null, token)
+
+    fun currentQuote(token: String?): MvcResult = send(get("/api/v1/quotes/current"), body = null, token)
 
     private fun send(
         request: MockHttpServletRequestBuilder,

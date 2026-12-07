@@ -1,0 +1,59 @@
+package com.bitcoins.bootstrap.config
+
+import com.bitcoins.application.account.AccountRepository
+import com.bitcoins.application.account.FinancialLedger
+import com.bitcoins.application.identity.CustomerRepository
+import com.bitcoins.application.notification.EventPublisher
+import com.bitcoins.application.quotation.QuoteProvider
+import com.bitcoins.application.shared.Clock
+import com.bitcoins.application.shared.IdempotencyStore
+import com.bitcoins.application.shared.IdempotentOperation
+import com.bitcoins.application.shared.TransactionRunner
+import com.bitcoins.application.trading.InvestmentRepository
+import com.bitcoins.application.trading.PurchaseBitcoin
+import com.bitcoins.application.trading.PurchaseResult
+import com.bitcoins.infrastructure.persistence.idempotency.JpaIdempotencyStore
+import com.bitcoins.infrastructure.persistence.idempotency.PurchaseResultCodec
+import com.bitcoins.infrastructure.persistence.trading.JpaInvestmentRepository
+import jakarta.persistence.EntityManagerFactory
+import org.springframework.context.annotation.Bean
+import org.springframework.context.annotation.Configuration
+import org.springframework.orm.jpa.SharedEntityManagerCreator
+
+/**
+ * Composição da negociação: investimentos, chave de idempotência da compra e o caso de uso de
+ * compra, que recebe o [QuoteProvider] ao vivo (o portão), nunca o cache (plan.md, Cotação).
+ */
+@Configuration(proxyBeanMethods = false)
+class TradingConfig {
+    @Bean
+    fun investmentRepository(entityManagerFactory: EntityManagerFactory): InvestmentRepository =
+        JpaInvestmentRepository(SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory))
+
+    @Bean
+    fun purchaseIdempotencyStore(
+        entityManagerFactory: EntityManagerFactory,
+        clock: Clock,
+    ): IdempotencyStore<PurchaseResult> =
+        JpaIdempotencyStore(
+            SharedEntityManagerCreator.createSharedEntityManager(entityManagerFactory),
+            IdempotentOperation.PURCHASE,
+            PurchaseResultCodec,
+            clock,
+        )
+
+    @Bean
+    @Suppress("LongParameterList")
+    fun purchaseBitcoin(
+        accounts: AccountRepository,
+        customers: CustomerRepository,
+        investments: InvestmentRepository,
+        ledger: FinancialLedger,
+        events: EventPublisher,
+        quotes: QuoteProvider,
+        keys: IdempotencyStore<PurchaseResult>,
+        transactions: TransactionRunner,
+        clock: Clock,
+    ): PurchaseBitcoin =
+        PurchaseBitcoin(accounts, customers, investments, ledger, events, quotes, keys, transactions, clock)
+}

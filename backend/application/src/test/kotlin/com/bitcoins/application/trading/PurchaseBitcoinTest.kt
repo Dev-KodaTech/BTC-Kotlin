@@ -1,0 +1,417 @@
+package com.bitcoins.application.trading
+
+import com.bitcoins.application.account.InMemoryAccountRepository
+import com.bitcoins.application.account.InMemoryEventPublisher
+import com.bitcoins.application.account.InMemoryFinancialLedger
+import com.bitcoins.application.identity.InMemoryCustomerRepository
+import com.bitcoins.application.quotation.FakeQuoteProvider
+import com.bitcoins.application.quotation.QuoteProvider
+import com.bitcoins.application.quotation.QuoteUnavailable
+import com.bitcoins.application.quotation.quote
+import com.bitcoins.application.shared.FakeClock
+import com.bitcoins.application.shared.FakeTransactionRunner
+import com.bitcoins.application.shared.IdempotencyKey
+import com.bitcoins.application.shared.IdempotentOperation
+import com.bitcoins.application.shared.IdempotentRequest
+import com.bitcoins.application.shared.InMemoryIdempotencyStore
+import com.bitcoins.domain.account.Account
+import com.bitcoins.domain.account.BitcoinMovement
+import com.bitcoins.domain.account.LedgerEntry
+import com.bitcoins.domain.account.OperationAmountError
+import com.bitcoins.domain.identity.Customer
+import com.bitcoins.domain.identity.EmailAddress
+import com.bitcoins.domain.identity.PasswordHash
+import com.bitcoins.domain.notification.NotificationEvent
+import com.bitcoins.domain.notification.Recipient
+import com.bitcoins.domain.quotation.Quote
+import com.bitcoins.domain.shared.BitcoinAmount
+import com.bitcoins.domain.shared.BitcoinPrice
+import com.bitcoins.domain.shared.CustomerId
+import com.bitcoins.domain.shared.InvestmentId
+import com.bitcoins.domain.shared.Money
+import com.bitcoins.domain.shared.OperationId
+import com.bitcoins.domain.shared.OperationStamp
+import com.bitcoins.domain.shared.Outcome
+import com.bitcoins.domain.trading.InvestmentOrigin
+import com.bitcoins.domain.trading.InvestmentStatus
+import java.math.BigDecimal
+import java.time.Duration
+import java.util.UUID
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+/** Caso de uso de compra (plan.md, Fluxos de escrita: Compra; FR-020 a FR-026, FR-052, FR-055). */
+class PurchaseBitcoinTest {
+    private val transactions = FakeTransactionRunner()
+    private val accounts = InMemoryAccountRepository(transactions)
+    private val customers = InMemoryCustomerRepository()
+    private val investments = InMemoryInvestmentRepository(transactions)
+    private val ledger = InMemoryFinancialLedger(transactions)
+    private val events = InMemoryEventPublisher(transactions)
+    private val clock = FakeClock()
+    private val keys = InMemoryIdempotencyStore<PurchaseResult>(transactions, IdempotentOperation.PURCHASE)
+    private val source = FakeQuoteProvider()
+    private val fetchedInTransaction = mutableListOf<Boolean>()
+    private var generatedIds = 0L
+
+    /** A fonte registra se foi consultada dentro da transação; compra nunca deveria. */
+    private val provider =
+        QuoteProvider {
+            fetchedInTransaction += transactions.active
+            source.fetchLive()
+        }
+
+    private val purchase =
+        PurchaseBitcoin(
+            accounts = accounts,
+            customers = customers,
+            investments = investments,
+            ledger = ledger,
+            events = events,
+            quotes = provider,
+            keys = keys,
+            transactions = transactions,
+            clock = clock,
+        ) { ids(generatedIds++) }
+
+    private val ana = customer("7b0e4c1e-2f4a-4d55-9c1b-0a3f5e6d7c8b", "Ana Souza", "ana@exemplo.com")
+    private val bia = customer("8c1f5d2f-3a5b-4e66-8d2c-1b4a6f7e8d9c", "Bia Lima", "bia@exemplo.com")
+    private val operationId = OperationId(UUID.fromString("3d6f0a8e-1c2b-4e5f-8a9b-0c1d2e3f4a5b"))
+    private val otherOperation = OperationId(UUID.fromString("4e7a1b9f-2d3c-4f60-9bac-1d2e3f4a5b6c"))
+    private val key = IdempotencyKey(UUID.fromString("6f9c2b1e-8d4a-4c3b-9e2f-1a7d5c0b3e84"))
+
+    /** Cotação recebida 1 s antes do instante do relógio: dentro da idade máxima de 5 s. */
+    private val liveQuote: Quote = quote("499000.00", "500000.00", receivedAt = "2026-12-07T17:29:59Z")
+
+    @BeforeTest
+    fun registerCustomers() {
+        listOf(ana, bia).forEach {
+            customers.customers += it
+            accounts.open(it.id)
+        }
+        accounts.save(Account(ana.id, money("1000.00")))
+    }
+
+    @Test
+    fun `cenario 1 - compra debita o saldo e cria o investimento com os dados da operacao`() {
+        source.enqueue(Outcome.Success(liveQuote))
+
+        val result = purchase(command(ana, "500.00"))
+
+        val value = assertIs<Outcome.Success<PurchaseResult>>(result).value
+        val investmentId = InvestmentId(ids(0))
+        assertEquals(
+            PurchaseResult(
+                operationId = operationId,
+                investmentId = investmentId,
+                investedAmount = money("500.00"),
+                quantity = btc("0.00100000"),
+                price = price("500000.00"),
+                balance = money("500.00"),
+                occurredAt = clock.current,
+            ),
+            value,
+        )
+        assertEquals(money("500.00"), accounts.accounts.getValue(ana.id).balance)
+        val investment = investments.investments.single()
+        assertEquals(investmentId, investment.id)
+        assertEquals(ana.id, investment.customerId)
+        assertEquals(clock.current, investment.purchasedAt)
+        assertEquals(money("500.00"), investment.investedAmount)
+        assertEquals(price("500000.00"), investment.purchasePrice)
+        assertEquals(btc("0.00100000"), investment.quantity)
+        assertEquals(InvestmentStatus.OPEN, investment.status)
+        assertEquals(InvestmentOrigin.PURCHASE, investment.origin)
+        assertEquals(1, transactions.commits)
+    }
+
+    @Test
+    fun `cenario 2 - quantidade arredondada para baixo na 8a casa`() {
+        accounts.save(Account(ana.id, money("100.00")))
+        source.enqueue(Outcome.Success(quote("333000.00", "333333.33", receivedAt = "2026-12-07T17:29:59Z")))
+
+        val value = (purchase(command(ana, "100.00")) as Outcome.Success).value
+
+        assertEquals(btc("0.00030000"), value.quantity)
+        assertEquals(Money.ZERO, value.balance)
+    }
+
+    @Test
+    fun `compra gera o lancamento do extrato e o evento de notificacao na mesma transacao`() {
+        source.enqueue(Outcome.Success(liveQuote))
+
+        purchase(command(ana, "500.00"))
+
+        val stamp = OperationStamp(ana.id, operationId, clock.current)
+        val movement = BitcoinMovement(btc("0.00100000"), price("500000.00"), InvestmentId(ids(0)))
+        assertEquals(listOf(LedgerEntry.purchase(ids(1), stamp, money("500.00"), movement)), ledger.entries)
+        val expectedEvent =
+            NotificationEvent.purchaseCompleted(
+                ids(2),
+                stamp,
+                Recipient(ana.name, ana.email),
+                money("500.00"),
+                btc("0.00100000"),
+            )
+        assertEquals(listOf(expectedEvent), events.events)
+        assertEquals(listOf(true), accounts.lockedInTransaction)
+        assertEquals(listOf(true), investments.addedInTransaction)
+        assertEquals(listOf(true), ledger.appendedInTransaction)
+        assertEquals(listOf(true), events.publishedInTransaction)
+    }
+
+    @Test
+    fun `a cotacao e buscada ao vivo antes da transacao, uma unica vez`() {
+        source.enqueue(Outcome.Success(liveQuote))
+
+        purchase(command(ana, "500.00"))
+
+        assertEquals(listOf(false), fetchedInTransaction)
+        assertEquals(1, source.calls)
+    }
+
+    @Test
+    fun `fonte indisponivel recusa com QuoteUnavailable mesmo havendo ultima cotacao conhecida`() {
+        // PurchaseBitcoin nem recebe a porta do cache: a última cotação conhecida nunca é usada (FR-021).
+        source.enqueue(Outcome.Failure(QuoteUnavailable))
+
+        assertEquals(Outcome.Failure(PurchaseError.QuoteUnavailable), purchase(command(ana, "500.00")))
+        assertNothingChanged()
+        assertEquals(0, transactions.commits + transactions.rollbacks)
+    }
+
+    @Test
+    fun `cotacao recebida ha mais de 5 s na efetivacao recusa com QuoteUnavailable sem alterar nada`() {
+        source.enqueue(Outcome.Success(quote("499000.00", "500000.00", receivedAt = "2026-12-07T17:29:54.999Z")))
+
+        assertEquals(Outcome.Failure(PurchaseError.QuoteUnavailable), purchase(command(ana, "500.00")))
+        assertNothingChanged()
+        assertEquals(1, transactions.rollbacks)
+    }
+
+    @Test
+    fun `cotacao com exatamente 5 s ainda e aceita`() {
+        source.enqueue(Outcome.Success(quote("499000.00", "500000.00", receivedAt = "2026-12-07T17:29:55Z")))
+
+        assertIs<Outcome.Success<PurchaseResult>>(purchase(command(ana, "500.00")))
+    }
+
+    @Test
+    fun `espera pela conta que deixa a cotacao com mais de 5 s recusa sem nova consulta a fonte`() {
+        source.enqueue(Outcome.Success(quote("499000.00", "500000.00", receivedAt = "2026-12-07T17:30:00Z")))
+        accounts.onLock = { clock.advance(Duration.ofMillis(5001)) }
+
+        assertEquals(Outcome.Failure(PurchaseError.QuoteUnavailable), purchase(command(ana, "500.00")))
+        assertEquals(1, source.calls)
+        assertNothingChanged()
+    }
+
+    @Test
+    fun `cenario 3 - valor acima do saldo recusa com InsufficientBalance e nada muda`() {
+        accounts.save(Account(ana.id, money("100.00")))
+        source.enqueue(Outcome.Success(liveQuote))
+
+        assertEquals(Outcome.Failure(PurchaseError.InsufficientBalance), purchase(command(ana, "100.01")))
+        assertEquals(money("100.00"), accounts.accounts.getValue(ana.id).balance)
+        assertEquals(emptyList(), investments.investments)
+        assertEquals(emptyList(), ledger.entries)
+        assertEquals(emptyList(), events.events)
+        assertEquals(1, transactions.rollbacks)
+    }
+
+    @Test
+    fun `valor que nao compra a menor fracao recusa com AmountBelowMinimumFraction sem debitar`() {
+        source.enqueue(Outcome.Success(quote("1900000.00", "2000000.00", receivedAt = "2026-12-07T17:29:59Z")))
+
+        assertEquals(Outcome.Failure(PurchaseError.AmountBelowMinimumFraction), purchase(command(ana, "0.01")))
+        assertNothingChanged()
+    }
+
+    @Test
+    fun `cenario 4 - valor invalido e recusado sem consultar a fonte nem abrir transacao`() {
+        val cases =
+            mapOf(
+                "0" to OperationAmountError.NotPositive,
+                "-1" to OperationAmountError.NotPositive,
+                "10.001" to OperationAmountError.TooManyDecimals,
+                "10000000.01" to OperationAmountError.AboveLimit,
+            )
+        cases.forEach { (raw, reason) ->
+            assertEquals(Outcome.Failure(PurchaseError.InvalidAmount(reason)), purchase(command(ana, raw)), raw)
+        }
+        assertEquals(0, source.calls)
+        assertEquals(0, transactions.commits + transactions.rollbacks)
+    }
+
+    @Test
+    fun `conta travada alem da espera maxima responde OperationInProgress e nada muda`() {
+        source.enqueue(Outcome.Success(liveQuote))
+        accounts.lockTimeout = true
+
+        assertEquals(Outcome.Failure(PurchaseError.OperationInProgress), purchase(command(ana, "500.00")))
+        assertNothingChanged()
+    }
+
+    @Test
+    fun `banco, conta, cliente ou gravacao indisponiveis respondem ServiceUnavailable`() {
+        val unavailable = Outcome.Failure(PurchaseError.ServiceUnavailable)
+        val failures: List<Pair<() -> Unit, () -> Unit>> =
+            listOf(
+                { transactions.unavailable = true } to { transactions.unavailable = false },
+                { accounts.unavailable = true } to { accounts.unavailable = false },
+                { customers.unavailable = true } to { customers.unavailable = false },
+                { investments.unavailable = true } to { investments.unavailable = false },
+                { ledger.unavailable = true } to { ledger.unavailable = false },
+                { events.unavailable = true } to { events.unavailable = false },
+                { keys.unavailable = true } to { keys.unavailable = false },
+            )
+        failures.forEachIndexed { index, (fail, restore) ->
+            // A transação falsa não desfaz as gravações anteriores à falha: o saldo é reposto.
+            accounts.accounts[ana.id] = Account(ana.id, money("1000.00"))
+            source.enqueue(Outcome.Success(liveQuote))
+            fail()
+            assertEquals(unavailable, purchase(command(ana, "500.00")), "falha $index")
+            restore()
+        }
+        assertEquals(0, transactions.commits)
+    }
+
+    @Test
+    fun `compra de um cliente nao altera a conta de outro`() {
+        source.enqueue(Outcome.Success(liveQuote))
+
+        purchase(command(ana, "500.00"))
+
+        assertEquals(Money.ZERO, accounts.accounts.getValue(bia.id).balance)
+        assertEquals(setOf(ana.id), investments.investments.map { it.customerId }.toSet())
+    }
+
+    // Idempotência (FR-055; T173)
+
+    @Test
+    fun `a chave e gravada na transacao com o pedido, a operacao e o resultado`() {
+        source.enqueue(Outcome.Success(liveQuote))
+
+        val result = (purchase(command(ana, "500")) as Outcome.Success).value
+
+        val stored = keys.stored.getValue(ana.id to key)
+        assertEquals(IdempotentRequest(IdempotentOperation.PURCHASE, money("500.00")), stored.request)
+        assertEquals(operationId, stored.operationId)
+        assertEquals(result, stored.result)
+        assertTrue(stored.inTransaction)
+        assertFalse(result.replayed)
+    }
+
+    @Test
+    fun `repetir com a mesma chave e o mesmo valor devolve o resultado original sem comprar de novo`() {
+        source.enqueue(Outcome.Success(liveQuote))
+        val first = (purchase(command(ana, "500.00")) as Outcome.Success).value
+        clock.advance(Duration.ofMinutes(1))
+        // A cotação de outro momento não muda a resposta: ela é a gravada.
+        source.enqueue(Outcome.Success(quote("1.00", "2.00", receivedAt = "2026-12-07T17:31:00Z")))
+
+        val again = purchase(command(ana, "500", otherOperation))
+
+        assertEquals(Outcome.Success(first.copy(replayed = true)), again)
+        assertEquals(money("500.00"), accounts.accounts.getValue(ana.id).balance)
+        assertEquals(1, investments.investments.size)
+        assertEquals(1, ledger.entries.size)
+        assertEquals(1, events.events.size)
+    }
+
+    @Test
+    fun `a mesma chave com outro valor ou de outra operacao e recusada sem alterar nada`() {
+        source.enqueue(Outcome.Success(liveQuote))
+        purchase(command(ana, "500.00"))
+
+        source.enqueue(Outcome.Success(liveQuote))
+        assertEquals(Outcome.Failure(PurchaseError.IdempotencyKeyReused), purchase(command(ana, "499.99")))
+
+        val depositKey = IdempotencyKey(UUID.randomUUID())
+        keys.stored[ana.id to depositKey] =
+            InMemoryIdempotencyStore.Stored(
+                IdempotentRequest(IdempotentOperation.DEPOSIT, money("50.00")),
+                otherOperation,
+                result = "depósito",
+                inTransaction = true,
+            )
+        source.enqueue(Outcome.Success(liveQuote))
+        assertEquals(
+            Outcome.Failure(PurchaseError.IdempotencyKeyReused),
+            purchase(command(ana, "50.00", key = depositKey)),
+        )
+
+        assertEquals(money("500.00"), accounts.accounts.getValue(ana.id).balance)
+        assertEquals(1, investments.investments.size)
+        assertEquals(2, transactions.rollbacks)
+    }
+
+    @Test
+    fun `a chave vale por cliente`() {
+        accounts.save(Account(bia.id, money("500.00")))
+        source.enqueue(Outcome.Success(liveQuote))
+        purchase(command(ana, "100.00"))
+        source.enqueue(Outcome.Success(liveQuote))
+
+        val bias = (purchase(command(bia, "200.00")) as Outcome.Success).value
+
+        assertFalse(bias.replayed)
+        assertEquals(money("300.00"), accounts.accounts.getValue(bia.id).balance)
+    }
+
+    @Test
+    fun `compra recusada nao grava a chave e pode ser repetida com ela`() {
+        source.enqueue(Outcome.Failure(QuoteUnavailable))
+        assertEquals(Outcome.Failure(PurchaseError.QuoteUnavailable), purchase(command(ana, "500.00")))
+        source.enqueue(Outcome.Success(liveQuote))
+        accounts.lockTimeout = true
+        assertEquals(Outcome.Failure(PurchaseError.OperationInProgress), purchase(command(ana, "500.00")))
+        assertEquals(emptyMap(), keys.stored)
+
+        accounts.lockTimeout = false
+        source.enqueue(Outcome.Success(liveQuote))
+        assertFalse((purchase(command(ana, "500.00")) as Outcome.Success).value.replayed)
+        assertEquals(money("500.00"), accounts.accounts.getValue(ana.id).balance)
+    }
+
+    private fun assertNothingChanged() {
+        assertEquals(money("1000.00"), accounts.accounts.getValue(ana.id).balance)
+        assertEquals(emptyList(), investments.investments)
+        assertEquals(emptyList(), ledger.entries)
+        assertEquals(emptyList(), events.events)
+        assertEquals(emptyMap(), keys.stored)
+    }
+
+    private fun command(
+        customer: Customer,
+        amount: String,
+        operation: OperationId = operationId,
+        key: IdempotencyKey = this.key,
+    ): PurchaseCommand = PurchaseCommand(customer.id, operation, key, BigDecimal(amount))
+
+    /** Identificadores gerados em sequência: 0 para o investimento, 1 para o lançamento, 2 para o evento. */
+    private fun ids(index: Long): UUID = UUID(0, index)
+
+    private fun customer(
+        id: String,
+        name: String,
+        email: String,
+    ): Customer =
+        Customer(
+            id = CustomerId(UUID.fromString(id)),
+            name = name,
+            email = (EmailAddress.of(email) as Outcome.Success).value,
+            passwordHash = PasswordHash("hash"),
+            registeredAt = FakeClock().current,
+        )
+
+    private fun money(raw: String): Money = (Money.of(BigDecimal(raw)) as Outcome.Success).value
+
+    private fun price(raw: String): BitcoinPrice = (BitcoinPrice.of(BigDecimal(raw)) as Outcome.Success).value
+
+    private fun btc(raw: String): BitcoinAmount = (BitcoinAmount.of(BigDecimal(raw)) as Outcome.Success).value
+}

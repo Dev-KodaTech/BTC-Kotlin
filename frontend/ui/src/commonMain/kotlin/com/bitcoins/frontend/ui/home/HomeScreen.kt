@@ -23,7 +23,7 @@ import com.bitcoins.frontend.state.home.QuoteUiState
 import com.bitcoins.frontend.ui.FormColumn
 
 /**
- * Tela inicial: cartão de saldo, cotação atual e acesso ao depósito. Saldo e cotação são lidos de
+ * Tela inicial: cartão de saldo, cotação atual e acesso ao depósito e à compra. Saldo e cotação são lidos de
  * novo cada vez que a tela é exibida, inclusive ao voltar de um depósito.
  */
 @Composable
@@ -31,6 +31,7 @@ fun HomeScreen(
     viewModel: HomeViewModel,
     customerName: String,
     onGoToDeposit: () -> Unit,
+    onGoToPurchase: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
@@ -39,6 +40,7 @@ fun HomeScreen(
         state = state,
         customerName = customerName,
         onGoToDeposit = onGoToDeposit,
+        onGoToPurchase = onGoToPurchase,
         modifier = modifier,
     )
 }
@@ -48,6 +50,7 @@ private fun HomeContent(
     state: HomeUiState,
     customerName: String,
     onGoToDeposit: () -> Unit,
+    onGoToPurchase: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     FormColumn(modifier) {
@@ -64,6 +67,7 @@ private fun HomeContent(
         (state.quote as? QuoteUiState.Available)?.takeIf { it.stale }?.let { StaleQuoteNotice(it.quotedAt) }
         QuoteCard(state.quote)
         PrimaryButton(text = "Depositar", onClick = onGoToDeposit)
+        PrimaryButton(text = "Comprar bitcoin", onClick = onGoToPurchase)
     }
 }
 
