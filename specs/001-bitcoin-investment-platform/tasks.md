@@ -1,0 +1,486 @@
+---
+
+description: "Task list for feature 001-bitcoin-investment-platform"
+---
+
+# Tasks: Plataforma de Investimento em Bitcoin
+
+**Input**: Design documents from `/specs/001-bitcoin-investment-platform/`
+
+**Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/openapi.yaml, contracts/errors.md, quickstart.md
+
+**Tests**: INCLUÍDOS. A Constitution 1.0.0 (Princípio IV) e o plano exigem TDD: em cada fase, as
+tarefas de teste vêm antes da implementação e devem falhar antes de ela existir.
+
+**Organization**: tarefas agrupadas por user story, para implementação e teste independentes.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: pode rodar em paralelo (arquivos diferentes, sem dependência de tarefa incompleta)
+- **[Story]**: user story da spec (US1 a US9)
+- Regras de campo citam `data-model.md` pelo nome `Entidade.campo`; a definição canônica está lá
+
+## Path Conventions
+
+- Três builds Gradle autônomos: `backend/`, `shared/`, `frontend/`. Não há build na raiz.
+- Pacote base: `com.bitcoins`. Caminhos de código Kotlin:
+  - backend: `backend/<módulo>/src/{main,test}/kotlin/com/bitcoins/<módulo>/<contexto>/`
+  - shared: `shared/src/{commonMain,commonTest}/kotlin/com/bitcoins/shared/<pacote>/`
+  - frontend: `frontend/<módulo>/src/{commonMain,commonTest,wasmJsMain}/kotlin/com/bitcoins/frontend/<módulo>/`
+- Versões: sempre as fixadas em research.md (R-01, R-02, R-03, R-04, R-11).
+
+---
+
+## Phase 1: Setup (Shared Infrastructure)
+
+**Purpose**: criar os três builds, o lint, o ambiente local e o CI.
+
+- [ ] T001 Criar o build `/shared` (Kotlin Multiplatform, alvos `jvm` e `wasmJs { browser(); nodejs() }`, `group`, `version`, `rootProject.name = "shared"`, `jvmToolchain(25)`, wrapper Gradle 9.7.1) em `shared/settings.gradle.kts`, `shared/build.gradle.kts`, `shared/gradle/libs.versions.toml` e `shared/gradle.properties`; confirmar que o plugin Kotlin 2.4.21 aceita Gradle 9.7.1 sem aviso e, se avisar, fixar 9.7.0 nos três builds (research.md R-01)
+- [ ] T002 Criar o build `/backend` com `includeBuild("../shared")` e os módulos `domain`, `application`, `infrastructure`, `api`, `bootstrap`, com as dependências entre módulos do plano (`domain` e `application` só com Kotlin JVM; BOM do Spring Boot 4.2.0 como `platform`, sem o plugin de dependency management; kotlinx.serialization 1.13.0 sobrescrevendo o BOM) em `backend/settings.gradle.kts`, `backend/build.gradle.kts`, `backend/gradle/libs.versions.toml` e `backend/<módulo>/build.gradle.kts`
+- [ ] T003 Criar o build `/frontend` com `includeBuild("../shared")` e os módulos `core`, `data`, `state`, `ui`, `app` (Compose Multiplatform 1.13.0, alvo `wasmJs`, código em `commonMain`, ponto de entrada em `app/src/wasmJsMain`) em `frontend/settings.gradle.kts`, `frontend/build.gradle.kts`, `frontend/gradle/libs.versions.toml` e `frontend/<módulo>/build.gradle.kts`
+- [ ] T004 [P] Configurar ktlint 1.8.0 (plugin 14.2.0) e detekt 2.0.0-alpha.7 com regras de nomenclatura em `shared/build.gradle.kts`, `shared/config/detekt/detekt.yml` e `shared/.editorconfig`, ligados à tarefa `check` (research.md R-04)
+- [ ] T005 [P] Configurar ktlint e detekt em todos os módulos do backend em `backend/build.gradle.kts`, `backend/config/detekt/detekt.yml` e `backend/.editorconfig`, ligados à tarefa `check`
+- [ ] T006 [P] Configurar ktlint (com `io.nlopez.compose.rules:ktlint:0.6.10`) e detekt em todos os módulos do frontend em `frontend/build.gradle.kts`, `frontend/config/detekt/detekt.yml` e `frontend/.editorconfig`, ligados à tarefa `check`
+- [ ] T007 [P] Criar o script que falha quando `kotlin` ou `kotlinx-serialization` diferem entre os três catálogos em `.github/scripts/check-version-alignment.sh` (research.md R-10)
+- [ ] T008 [P] Criar `.gitignore` e `.env.example` na raiz com as variáveis da seção 2 de quickstart.md (sem valores secretos)
+- [ ] T009 Criar `docker-compose.yml` na raiz com `postgres:18.7`, `redis:8.12.1`, `apache/kafka:4.4.0` (KRaft) e `axllent/mailpit:v1.34.1`, com healthchecks (research.md R-11); os serviços `nginx`, `backend` e `frontend` entram em T041 e T042
+- [ ] T010 [P] Criar os workflows com filtro de `paths` (alinhamento de versões, lint, testes, build) em `.github/workflows/shared.yml`, `.github/workflows/backend.yml` e `.github/workflows/frontend.yml`, conforme a seção "Infraestrutura e CI/CD" de plan.md; a publicação de imagens entra em T143
+
+---
+
+## Phase 2: Foundational (Blocking Prerequisites)
+
+**Purpose**: núcleo compartilhado, borda HTTP, segurança, persistência e casca do frontend, dos quais todas as user stories dependem.
+
+**⚠️ CRITICAL**: nenhuma user story começa antes de esta fase terminar.
+
+### Domínio e aplicação (núcleo)
+
+- [ ] T011 [P] Teste unitário de `Outcome` (map, flatMap, fold) em `backend/domain/src/test/kotlin/com/bitcoins/domain/shared/OutcomeTest.kt`
+- [ ] T012 [P] Testes unitários de `Money`, `BitcoinAmount` e `BitcoinPrice` (escala, não negatividade, arredondamento para baixo em produto e divisão; data-model.md seção 1) em `backend/domain/src/test/kotlin/com/bitcoins/domain/shared/MonetaryValuesTest.kt`
+- [ ] T013 Implementar `Outcome` selado em `backend/domain/src/main/kotlin/com/bitcoins/domain/shared/Outcome.kt`
+- [ ] T014 Implementar os value objects de data-model.md seção 1 (`Money`, `BitcoinAmount`, `BitcoinPrice`) em `backend/domain/src/main/kotlin/com/bitcoins/domain/shared/Money.kt`, `BitcoinAmount.kt` e `BitcoinPrice.kt`
+- [ ] T015 [P] Implementar os identificadores `CustomerId`, `InvestmentId` e `OperationId` em `backend/domain/src/main/kotlin/com/bitcoins/domain/shared/Identifiers.kt`
+- [ ] T016 [P] Declarar as portas `Clock` e `TransactionRunner` (confirma em `Success`, desfaz em `Failure`) em `backend/application/src/main/kotlin/com/bitcoins/application/shared/Clock.kt` e `TransactionRunner.kt`, mais as versões falsas para teste em `backend/application/src/test/kotlin/com/bitcoins/application/shared/Fakes.kt`
+
+### /shared (contratos, validação, formatação, constantes)
+
+- [ ] T017 [P] Testes em `commonTest` da validação de valor decimal (formato, positivo, até 2 casas, teto por operação) e da ordem de precedência dos códigos (research.md R-09) em `shared/src/commonTest/kotlin/com/bitcoins/shared/validation/AmountValidationTest.kt`
+- [ ] T018 [P] Testes em `commonTest` da formatação pt-BR de reais, bitcoin com 8 casas, percentual e data e hora em America/Sao_Paulo em `shared/src/commonTest/kotlin/com/bitcoins/shared/formatting/FormattingTest.kt`
+- [ ] T019 [P] Implementar `ErrorCode`, `FieldErrorCode` (todas as linhas de contracts/errors.md) e `ApiRoutes` (rotas de contracts/openapi.yaml) em `shared/src/commonMain/kotlin/com/bitcoins/shared/constants/ErrorCode.kt`, `FieldErrorCode.kt` e `ApiRoutes.kt`
+- [ ] T020 [P] Implementar `ErrorResponse`, `FieldError`, `AmountRequest` e a configuração única do `Json` (`explicitNulls`, `encodeDefaults`) em `shared/src/commonMain/kotlin/com/bitcoins/shared/contracts/ErrorResponse.kt`, `AmountRequest.kt` e `ApiJson.kt` (schemas de contracts/openapi.yaml)
+- [ ] T021 Implementar a validação textual de valor decimal, retornando `FieldErrorCode` na ordem de precedência de research.md R-09, em `shared/src/commonMain/kotlin/com/bitcoins/shared/validation/AmountValidation.kt`
+- [ ] T022 Implementar a formatação pt-BR (reais, bitcoin, percentual, data e hora) com kotlinx-datetime e a inicialização do banco de fusos no Wasm em `shared/src/commonMain/kotlin/com/bitcoins/shared/formatting/BrFormat.kt` e `shared/src/wasmJsMain/kotlin/com/bitcoins/shared/formatting/TimeZoneInit.kt` (research.md R-03)
+
+### Backend: borda, segurança, persistência
+
+- [ ] T023 Criar a aplicação Spring Boot com `application.yml` (threads virtuais, logs estruturados com `requestId`, `operationId` e `customerId`, propriedades por variável de ambiente; research.md R-16 D-13 e D-14) em `backend/bootstrap/src/main/kotlin/com/bitcoins/bootstrap/Application.kt` e `backend/bootstrap/src/main/resources/application.yml`
+- [ ] T024 Criar a base de testes de integração com Testcontainers e `@ServiceConnection` (PostgreSQL, Redis, Kafka, Mailpit) em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/IntegrationTestBase.kt` e a equivalente para adaptadores em `backend/infrastructure/src/test/kotlin/com/bitcoins/infrastructure/InfrastructureTestBase.kt` (research.md R-15)
+- [ ] T025 [P] Teste de integração: não há conversor Jackson no Spring MVC e um DTO `@Serializable` é serializado com o `Json` de `/shared` em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/JsonConverterTest.kt` (research.md R-07)
+- [ ] T026 Configurar kotlinx.serialization como único conversor JSON (bean `KotlinSerializationJsonHttpMessageConverter` com predicado `true`, exclusão do starter Jackson) em `backend/bootstrap/src/main/kotlin/com/bitcoins/bootstrap/config/JsonConfig.kt`
+- [ ] T027 [P] Testes do mapeador único de erros para os erros do framework (JSON ilegível, rota inexistente, verbo incorreto, tipo de conteúdo, falha inesperada), conferindo status e `code` de contracts/errors.md, em `backend/api/src/test/kotlin/com/bitcoins/api/error/FrameworkErrorMappingTest.kt`
+- [ ] T028 Implementar `ErrorResponseMapper` (único ponto que traduz erro em status HTTP, `ErrorCode` e mensagem pt-BR) e o `@RestControllerAdvice` que o usa em `backend/api/src/main/kotlin/com/bitcoins/api/error/ErrorResponseMapper.kt` e `GlobalExceptionHandler.kt`
+- [ ] T155 [P] Teste do filtro de `requestId` (usa o `X-Request-Id` recebido, gera um quando ausente, grava no MDC e devolve no cabeçalho da resposta) em `backend/api/src/test/kotlin/com/bitcoins/api/security/RequestIdFilterTest.kt`
+- [ ] T029 [P] Implementar o filtro de `requestId` (lê `X-Request-Id` ou gera, grava no MDC e devolve no cabeçalho) em `backend/api/src/main/kotlin/com/bitcoins/api/security/RequestIdFilter.kt`
+- [ ] T030 [P] Teste de integração: rota protegida sem token, com token inválido e com token expirado responde 401 `UNAUTHENTICATED` com `WWW-Authenticate: Bearer`; `GET /api/health` responde 204 sem token, em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/SecurityBaselineTest.kt`
+- [ ] T031 Configurar o Spring Security (sem estado, CSRF desligado, rotas públicas do plano, `NimbusJwtDecoder` e `NimbusJwtEncoder` HS256 a partir de `JWT_SECRET` com falha na inicialização se ausente ou menor que 256 bits, `AuthenticationEntryPoint` usando o `ErrorResponseMapper`) em `backend/bootstrap/src/main/kotlin/com/bitcoins/bootstrap/config/SecurityConfig.kt` (research.md R-06)
+- [ ] T156 [P] Teste do `AuthenticatedCustomerResolver` (entrega o `CustomerId` do `sub` do JWT; nunca lê identificador de cliente de rota, query ou corpo) em `backend/api/src/test/kotlin/com/bitcoins/api/security/AuthenticatedCustomerResolverTest.kt`
+- [ ] T032 [P] Implementar o `HandlerMethodArgumentResolver` que entrega o `CustomerId` do `sub` do JWT aos controllers em `backend/api/src/main/kotlin/com/bitcoins/api/security/AuthenticatedCustomerResolver.kt`
+- [ ] T033 [P] Implementar `GET /api/health` (204) em `backend/api/src/main/kotlin/com/bitcoins/api/health/HealthController.kt`
+- [ ] T034 Implementar `TransactionRunner` com `TransactionTemplate` e a porta `Clock` do sistema em `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/persistence/SpringTransactionRunner.kt` e `SystemClock.kt`, com teste de integração de confirmação e de desfazer em `backend/infrastructure/src/test/kotlin/com/bitcoins/infrastructure/persistence/SpringTransactionRunnerTest.kt`
+- [ ] T157 [P] Teste da validação programática: `AmountRequest` inválido responde 400 `VALIDATION_FAILED` com `fields` contendo o `FieldErrorCode` de `/shared/validation`, na ordem de precedência de research.md R-09, em `backend/api/src/test/kotlin/com/bitcoins/api/validation/AmountRequestValidationTest.kt`
+- [ ] T035 Registrar a infraestrutura do Jakarta Validation programático: bean `ValidationConfigurationCustomizer`, a constraint `@ValidOperationAmount` com `ConstraintValidator` delegando a `/shared/validation`, o mapeamento de `AmountRequest.amount` e a conversão de `MethodArgumentNotValidException` em `VALIDATION_FAILED` com `fields`, em `backend/api/src/main/kotlin/com/bitcoins/api/validation/ConstraintMappingConfig.kt` e `ValidOperationAmount.kt` (research.md R-08)
+
+### Frontend: casca
+
+- [ ] T036 [P] Implementar o tema Material 3 claro (paleta e formas da seção "Frontend" de plan.md), a tipografia Roboto empacotada com `preloadFont` e o estilo de numerais tabulares em `frontend/core/src/commonMain/kotlin/com/bitcoins/frontend/core/theme/Theme.kt`, `Typography.kt` e `frontend/core/src/commonMain/composeResources/font/`; verificar se `fontFeatureSettings = "tnum"` funciona no Wasm e aplicar a alternativa de research.md R-03 se não funcionar
+- [ ] T037 [P] Implementar os componentes de UI comuns (campo de valor em reais, botão principal, cartão, aviso de erro, aviso de cotação defasada, estado de carregamento) em `frontend/core/src/commonMain/kotlin/com/bitcoins/frontend/core/components/`
+- [ ] T038 [P] Teste de `ApiClient` com motor falso do Ktor: sucesso desserializa, erro HTTP vira `ApiFailure` com `ErrorResponse`, falha de rede vira resultado, `UNAUTHENTICATED` sinaliza sessão expirada e `INVALID_CREDENTIALS` não sinaliza, em `frontend/data/src/commonTest/kotlin/com/bitcoins/frontend/data/ApiClientTest.kt`
+- [ ] T039 Implementar `ApiClient` (Ktor com `ktor-client-js`, base relativa `/api/v1`, `Json` de `/shared`, cabeçalho `Authorization`, toda falha como resultado; sessão expirada decidida pelo `code`, nunca pelo status) e `ApiResult` em `frontend/data/src/commonMain/kotlin/com/bitcoins/frontend/data/ApiClient.kt` e `ApiResult.kt`
+- [ ] T040 Implementar `SessionStore` (token e expiração em `sessionStorage`, estado observável, expiração local) em `frontend/state/src/commonMain/kotlin/com/bitcoins/frontend/state/session/SessionStore.kt` e `frontend/state/src/wasmJsMain/kotlin/com/bitcoins/frontend/state/session/BrowserSessionStorage.kt`, com teste em `frontend/state/src/commonTest/kotlin/com/bitcoins/frontend/state/session/SessionStoreTest.kt` (research.md R-16 D-10)
+- [ ] T041 Implementar o ponto de entrada, a composição manual, a navegação com `bindToBrowserNavigation()`, a barra superior e o redirecionamento para o login quando a sessão expira em `frontend/app/src/wasmJsMain/kotlin/com/bitcoins/frontend/app/Main.kt`, `AppNavigation.kt` e `frontend/app/src/wasmJsMain/resources/index.html`; criar `frontend/Dockerfile` (multi-stage, `shared` como contexto nomeado) e `frontend/nginx.conf` (`application/wasm`, compressão, fallback para `index.html`) e adicionar o serviço `frontend` em `docker-compose.yml`
+- [ ] T042 Criar `backend/Dockerfile` (multi-stage, `shared` como contexto nomeado, imagens de research.md R-11) e `deploy/nginx/nginx.conf` (borda: `/api/` para as réplicas do backend, o restante para o `frontend`, injeta `X-Request-Id`), e adicionar os serviços `nginx` e `backend` com `deploy.replicas: 2` em `docker-compose.yml`
+
+**Checkpoint**: `./gradlew check` passa nos três builds e `docker compose up --build` sobe a casca vazia com `GET /api/health` respondendo 204 pelo NGINX.
+
+---
+
+## Phase 3: User Story 1 - Conta e acesso (Priority: P1) 🎯 MVP
+
+**Goal**: cadastro com email único, login com token de 2 horas, bloqueio temporário e proteção de todas as demais rotas.
+
+**Independent Test**: cadastrar um cliente, fazer login, chamar uma rota protegida com e sem token; repetir o cadastro com o mesmo email em outra caixa; errar a senha 5 vezes e verificar o bloqueio (quickstart.md 5.1).
+
+### Tests for User Story 1 ⚠️ escrever primeiro e ver falhar
+
+- [ ] T043 [P] [US1] Testes unitários de `EmailAddress` (normalização, formato) e `Customer` (data-model.md `Customer.name`, `Customer.email`) em `backend/domain/src/test/kotlin/com/bitcoins/domain/identity/CustomerTest.kt`
+- [ ] T044 [P] [US1] Testes dos casos de uso `RegisterCustomer` e `Login` com portas falsas: sucesso, `EmailAlreadyRegistered`, `InvalidCredentials` igual para senha errada e email inexistente, bloqueio após 5 falhas, contagem para email inexistente, zeragem no sucesso, e `PasswordHasher` chamado contra um hash fictício quando o email não existe (FR-005; research.md R-05; research.md R-16 D-5 e D-6) em `backend/application/src/test/kotlin/com/bitcoins/application/identity/RegisterCustomerTest.kt` e `LoginTest.kt`
+- [ ] T045 [P] [US1] Testes de contrato HTTP de `POST /customers` e `POST /auth/login` cobrindo cada linha dessas operações em contracts/errors.md (inclusive `Retry-After` no 429 e `fields` no 400) em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/identity/IdentityApiTest.kt`
+- [ ] T046 [P] [US1] Testes em `commonTest` da validação de nome (não vazio, até 120), email (formato, até 254) e senha (8 a 128), com os códigos `REQUIRED`, `TOO_LONG`, `INVALID_EMAIL` e `PASSWORD_TOO_SHORT` de contracts/errors.md, em `shared/src/commonTest/kotlin/com/bitcoins/shared/validation/IdentityValidationTest.kt`
+- [ ] T047 [P] [US1] Testes dos ViewModels de cadastro e login (erro por campo, email em uso, credenciais inválidas, bloqueio, sucesso grava a sessão) em `frontend/state/src/commonTest/kotlin/com/bitcoins/frontend/state/identity/RegisterViewModelTest.kt` e `LoginViewModelTest.kt`
+- [ ] T148 [P] [US1] Teste que captura o log de cadastro e login e verifica que senha, token e segredo não aparecem e que `requestId` aparece em todas as linhas, em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/identity/LogSafetyTest.kt`
+
+### Implementation for User Story 1
+
+- [ ] T048 [P] [US1] Implementar `EmailAddress`, `PasswordHash` e `Customer` conforme data-model.md seção 2.1 (`Customer.name`, `Customer.email`, `Customer.passwordHash`, `Customer.registeredAt`) em `backend/domain/src/main/kotlin/com/bitcoins/domain/identity/EmailAddress.kt`, `PasswordHash.kt` e `Customer.kt`
+- [ ] T049 [P] [US1] Implementar a validação de nome, email e senha (nome até 120, email até 254, senha de 8 a 128 caracteres; FR-003, research.md R-16 D-16) em `shared/src/commonMain/kotlin/com/bitcoins/shared/validation/IdentityValidation.kt`
+- [ ] T050 [P] [US1] Implementar os DTOs `RegisterCustomerRequest`, `CustomerResponse`, `LoginRequest` e `LoginResponse` (schemas de contracts/openapi.yaml) em `shared/src/commonMain/kotlin/com/bitcoins/shared/contracts/IdentityContracts.kt`
+- [ ] T051 [US1] Declarar as portas `CustomerRepository`, `PasswordHasher`, `AccessTokenIssuer` e `LoginAttemptTracker` e implementar os casos de uso `RegisterCustomer` (cria `Customer` e `Account` com saldo zero na mesma transação) e `Login` (quando o email não existe, verifica a senha contra um hash fictício fixo antes de devolver `InvalidCredentials`, para igualar o tempo de resposta), com seus erros selados, em `backend/application/src/main/kotlin/com/bitcoins/application/identity/`
+- [ ] T052 [US1] Criar a migration das tabelas `customer` e `account` conforme data-model.md seção 3 (`customer.email` único, `account.balance` com `CHECK`) em `backend/infrastructure/src/main/resources/db/migration/V1__identity_and_account.sql`
+- [ ] T053 [US1] Implementar a entidade JPA, o mapeador e o `JpaCustomerRepository` (violação de unicidade de `customer.email` convertida em `EmailAlreadyRegistered`) em `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/persistence/identity/`, com teste de integração (inclusive dois cadastros simultâneos do mesmo email) em `backend/infrastructure/src/test/kotlin/com/bitcoins/infrastructure/persistence/identity/JpaCustomerRepositoryTest.kt`
+- [ ] T054 [P] [US1] Implementar `Argon2PasswordHasher` (parâmetros e semáforo de research.md R-05) em `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/identity/Argon2PasswordHasher.kt`, com teste em `backend/infrastructure/src/test/kotlin/com/bitcoins/infrastructure/identity/Argon2PasswordHasherTest.kt`
+- [ ] T055 [P] [US1] Implementar `JwtAccessTokenIssuer` (claims `sub`, `iat`, `exp` de 2 horas) em `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/identity/JwtAccessTokenIssuer.kt`, com teste em `backend/infrastructure/src/test/kotlin/com/bitcoins/infrastructure/identity/JwtAccessTokenIssuerTest.kt`
+- [ ] T056 [P] [US1] Implementar `RedisLoginAttemptTracker` com as chaves `login:failures:*` e `login:blocked:*` de data-model.md seção 4 (falha do Redis convertida em `ServiceUnavailable`) em `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/identity/RedisLoginAttemptTracker.kt`, com teste de integração em `backend/infrastructure/src/test/kotlin/com/bitcoins/infrastructure/identity/RedisLoginAttemptTrackerTest.kt`
+- [ ] T057 [US1] Declarar as constraints `@NotBlankName`, `@ValidEmail` e `@ValidPassword` e o mapeamento programático de `RegisterCustomerRequest` e `LoginRequest` em `backend/api/src/main/kotlin/com/bitcoins/api/validation/IdentityConstraints.kt`
+- [ ] T058 [US1] Implementar `CustomerController` e `AuthController` e acrescentar os erros de identidade ao `ErrorResponseMapper` em `backend/api/src/main/kotlin/com/bitcoins/api/identity/CustomerController.kt` e `AuthController.kt`
+- [ ] T059 [US1] Registrar os beans de identidade na composição em `backend/bootstrap/src/main/kotlin/com/bitcoins/bootstrap/config/IdentityConfig.kt`
+- [ ] T060 [P] [US1] Implementar `IdentityApi` (chamadas de cadastro e login) em `frontend/data/src/commonMain/kotlin/com/bitcoins/frontend/data/IdentityApi.kt`
+- [ ] T061 [US1] Implementar `RegisterViewModel` e `LoginViewModel` em `frontend/state/src/commonMain/kotlin/com/bitcoins/frontend/state/identity/`
+- [ ] T062 [US1] Implementar as telas de cadastro e login, ligá-las à navegação e exibir a mensagem de sessão expirada no login em `frontend/ui/src/commonMain/kotlin/com/bitcoins/frontend/ui/identity/RegisterScreen.kt` e `LoginScreen.kt`
+
+**Checkpoint**: US1 funcional e testável sozinha, pela API e pelas telas.
+
+---
+
+## Phase 4: User Story 2 - Depósito e saldo (Priority: P1)
+
+**Goal**: depositar um valor em reais com saldo atualizado na hora, registro no extrato, email de confirmação e consulta de saldo.
+
+**Independent Test**: depositar valores válidos e inválidos em uma conta nova e conferir saldo, lançamento, email no Mailpit e registro de falha com o SMTP parado (quickstart.md 5.2 e 5.6).
+
+### Tests for User Story 2 ⚠️
+
+- [ ] T063 [P] [US2] Testes unitários de `OperationAmount`, `Account` (`deposit`, `credit`, `debit` com `InsufficientBalance`) e `LedgerEntry` de depósito (data-model.md `Account.balance`, tabela da seção 2.5) em `backend/domain/src/test/kotlin/com/bitcoins/domain/account/AccountTest.kt`
+- [ ] T159 [P] [US2] Teste unitário de `NotificationFailure` (data-model.md `NotificationFailure.reason`: texto com mais de 500 caracteres é truncado para 500; até 500 é preservado) em `backend/domain/src/test/kotlin/com/bitcoins/domain/notification/NotificationFailureTest.kt`
+- [ ] T064 [P] [US2] Testes dos casos de uso `Deposit` e `GetBalance` com portas falsas (saldo, lançamento, evento de outbox na mesma transação, `OperationInProgress`) em `backend/application/src/test/kotlin/com/bitcoins/application/account/DepositTest.kt`
+- [ ] T065 [P] [US2] Testes de contrato HTTP de `POST /account/deposits` e `GET /account/balance` (cada código de campo de `amount` em contracts/errors.md; isolamento entre dois clientes) em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/account/DepositApiTest.kt`
+- [ ] T066 [P] [US2] Teste de integração da notificação: depósito gera email no Mailpit; com SMTP parado o depósito continua válido e surge uma linha em `notification_failure` com o `operation_id`; com Kafka parado o depósito responde 201 e o evento é publicado depois (FR-050, SC-008) em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/notification/DepositNotificationTest.kt`
+- [ ] T067 [P] [US2] Testes dos ViewModels de depósito e de início (saldo) em `frontend/state/src/commonTest/kotlin/com/bitcoins/frontend/state/account/DepositViewModelTest.kt` e `frontend/state/src/commonTest/kotlin/com/bitcoins/frontend/state/home/HomeViewModelTest.kt`
+- [ ] T158 [P] [US2] Teste na `api` que verifica que o teto por operação de `/shared` é igual ao de `OperationAmount` (data-model.md seção 6) em `backend/api/src/test/kotlin/com/bitcoins/api/validation/OperationCeilingConsistencyTest.kt`
+- [ ] T163 [P] [US2] Teste que captura o log de um depósito e verifica que `requestId`, `operationId` e `customerId` aparecem e que o `operationId` do log é o mesmo gravado em `ledger_entry` (data-model.md `LedgerEntry.operationId`), em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/account/DepositLogTest.kt`
+
+### Implementation for User Story 2
+
+- [ ] T068 [P] [US2] Implementar `OperationAmount` e `Account` (data-model.md seção 1: `OperationAmount`; seção 2.2: `Account.customerId`, `Account.balance`) em `backend/domain/src/main/kotlin/com/bitcoins/domain/account/OperationAmount.kt` e `Account.kt`
+- [ ] T069 [P] [US2] Implementar `LedgerEntry` e `LedgerEntryType` com as regras de presença por tipo de data-model.md seção 2.5 (`LedgerEntry.customerId`, `LedgerEntry.type`, `LedgerEntry.operationId`, `LedgerEntry.occurredAt`, `LedgerEntry.brlAmount`, `LedgerEntry.btcQuantity`, `LedgerEntry.price`, `LedgerEntry.investmentId`, `LedgerEntry.sourceInvestmentId`) em `backend/domain/src/main/kotlin/com/bitcoins/domain/account/LedgerEntry.kt`
+- [ ] T070 [P] [US2] Implementar `NotificationEvent` (data-model.md seção 5: `NotificationEvent.eventId`, `NotificationEvent.eventType`, `NotificationEvent.operationId`, `NotificationEvent.customerId`, `NotificationEvent.recipientName`, `NotificationEvent.recipientEmail`, `NotificationEvent.occurredAt`, `NotificationEvent.brlAmount`, `NotificationEvent.btcQuantity`, com as regras de presença por tipo de evento) e `NotificationFailure` (data-model.md seção 2.8: `NotificationFailure.eventId`, `NotificationFailure.operationId`, `NotificationFailure.customerId`, `NotificationFailure.eventType`, `NotificationFailure.reason`, `NotificationFailure.failedAt`) em `backend/domain/src/main/kotlin/com/bitcoins/domain/notification/NotificationEvent.kt` e `NotificationFailure.kt`
+- [ ] T071 [P] [US2] Implementar os DTOs `BalanceResponse` e `DepositResponse` em `shared/src/commonMain/kotlin/com/bitcoins/shared/contracts/AccountContracts.kt`
+- [ ] T072 [US2] Declarar as portas `AccountRepository` (com `findForUpdate(customerId)`), `FinancialLedger` (inserção), `EventPublisher`, `EmailSender` e `NotificationFailureRepository`, e implementar os casos de uso `Deposit`, `GetBalance` e `SendNotification` em `backend/application/src/main/kotlin/com/bitcoins/application/account/` e `backend/application/src/main/kotlin/com/bitcoins/application/notification/`
+- [ ] T073 [US2] Criar a migration das tabelas `ledger_entry`, `outbox_event` e `notification_failure` conforme data-model.md seção 3: `ledger_entry.type` (`CHECK` dos 4 tipos), `ledger_entry.brl_amount` (`CHECK >= 0`), `ledger_entry.btc_quantity`, `ledger_entry.price` e `ledger_entry.investment_id` (nulos somente em `DEPOSIT`), `ledger_entry.source_investment_id` (preenchido somente em `REINVESTMENT`), os índices de extrato e de volume do dia; `outbox_event.event_type` (`VARCHAR(24)`), `outbox_event.published_at` (nulo até a confirmação) e o índice parcial de não publicados; `notification_failure.event_id` (PK), `notification_failure.event_type` (`VARCHAR(24)`) e `notification_failure.reason` (`VARCHAR(500)`), em `backend/infrastructure/src/main/resources/db/migration/V2__ledger_outbox_notification.sql`
+- [ ] T074 [US2] Implementar `JpaAccountRepository` com lock pessimista e tempo máximo de espera de 5 s convertido em `OperationInProgress`, e `JpaFinancialLedger` (somente inserção), em `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/persistence/account/`, com teste de integração do lock e do `customerId` obrigatório em `backend/infrastructure/src/test/kotlin/com/bitcoins/infrastructure/persistence/account/JpaAccountRepositoryTest.kt`
+- [ ] T075 [US2] Implementar `OutboxEventPublisher` (grava em `outbox_event` na transação corrente) e `OutboxRelay` (lote com `FOR UPDATE SKIP LOCKED`, publica em `notification.email.v1` com chave `customerId`, marca `published_at` após a confirmação; remove as linhas publicadas há mais de 7 dias) em `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/notification/OutboxEventPublisher.kt` e `OutboxRelay.kt`, com teste de integração (publicação e expurgo) em `backend/infrastructure/src/test/kotlin/com/bitcoins/infrastructure/notification/OutboxRelayTest.kt`
+- [ ] T076 [US2] Implementar `NotificationConsumer` (3 tentativas com intervalo crescente, depois grava a falha com `ON CONFLICT DO NOTHING`), `JpaNotificationFailureRepository`, `SmtpEmailSender` e o modelo de email de depósito em pt-BR usando `/shared/formatting` em `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/notification/NotificationConsumer.kt`, `JpaNotificationFailureRepository.kt`, `SmtpEmailSender.kt` e `EmailTemplates.kt` (research.md R-16 D-7 e D-8)
+- [ ] T077 [US2] Implementar `AccountController` (saldo e depósito; no depósito, gera o `OperationId`, grava no MDC e o passa ao caso de uso) e acrescentar os erros de conta ao `ErrorResponseMapper` em `backend/api/src/main/kotlin/com/bitcoins/api/account/AccountController.kt`
+- [ ] T078 [US2] Registrar os beans de conta e notificação, o tópico Kafka e os agendamentos do `OutboxRelay` (publicação a cada 1 s e expurgo diário) em `backend/bootstrap/src/main/kotlin/com/bitcoins/bootstrap/config/AccountConfig.kt` e `NotificationConfig.kt`
+- [ ] T079 [P] [US2] Implementar `AccountApi` (saldo e depósito) em `frontend/data/src/commonMain/kotlin/com/bitcoins/frontend/data/AccountApi.kt`
+- [ ] T080 [US2] Implementar `DepositViewModel` e `HomeViewModel` (saldo) em `frontend/state/src/commonMain/kotlin/com/bitcoins/frontend/state/account/DepositViewModel.kt` e `frontend/state/src/commonMain/kotlin/com/bitcoins/frontend/state/home/HomeViewModel.kt`
+- [ ] T081 [US2] Implementar a tela de depósito e a tela inicial com o cartão de saldo, ligadas à navegação, em `frontend/ui/src/commonMain/kotlin/com/bitcoins/frontend/ui/account/DepositScreen.kt` e `frontend/ui/src/commonMain/kotlin/com/bitcoins/frontend/ui/home/HomeScreen.kt`
+
+**Checkpoint**: US1 e US2 formam o MVP: conta, acesso, depósito, saldo e notificação.
+
+---
+
+## Phase 5: User Story 3 - Cotação atual (Priority: P2)
+
+**Goal**: exibir preço de compra, preço de venda e data e hora da fonte, com cache de 30 s e fallback sinalizado como defasado.
+
+**Independent Test**: consultar a cotação com a fonte simulada disponível, indisponível com cotação anterior e indisponível sem nenhuma cotação (quickstart.md 5.5).
+
+### Tests for User Story 3 ⚠️
+
+- [ ] T082 [P] [US3] Testes unitários de `Quote` (invariante de data-model.md seção 1: `Quote.buyPrice`, `Quote.sellPrice`; idade máxima de 5 s para negociação: `Quote.receivedAt`) em `backend/domain/src/test/kotlin/com/bitcoins/domain/quotation/QuoteTest.kt`
+- [ ] T083 [P] [US3] Testes do caso de uso `GetCurrentQuote` com portas falsas (acerto de cache, ida à fonte, fallback com `stale`, `QuoteUnavailable`) em `backend/application/src/test/kotlin/com/bitcoins/application/quotation/GetCurrentQuoteTest.kt`
+- [ ] T084 [P] [US3] Testes de integração de `MercadoBitcoinQuoteProvider` com `mockwebserver3`: resposta válida, lenta, malformada, 403 com HTML, 429, preço zero, negativo, `buy > sell`, par diferente e `date` em segundos, mais a presença do `User-Agent` (research.md R-12) em `backend/infrastructure/src/test/kotlin/com/bitcoins/infrastructure/quotation/MercadoBitcoinQuoteProviderTest.kt`
+- [ ] T085 [P] [US3] Testes de `LiveQuoteGate`: operações simultâneas compartilham uma chamada, nenhuma recebe resposta de chamada iniciada antes da sua chegada, cadência de 1 chamada por segundo entre dois portões no mesmo Redis, espera máxima vira `QuoteUnavailable`, queda do Redis cai para cadência local, suspensão após bloqueio da fonte, resposta válida atualiza a última cotação conhecida e resposta inválida não atualiza, em `backend/infrastructure/src/test/kotlin/com/bitcoins/infrastructure/quotation/LiveQuoteGateTest.kt`
+- [ ] T086 [P] [US3] Teste de contrato HTTP de `GET /quotes/current` (200 fresco, 200 com `stale: true`, 503 `QUOTE_UNAVAILABLE`, 401) em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/quotation/CurrentQuoteApiTest.kt`
+- [ ] T087 [P] [US3] Teste do `HomeViewModel` para a cotação (fresca, defasada com data e hora, indisponível) em `frontend/state/src/commonTest/kotlin/com/bitcoins/frontend/state/home/HomeQuoteStateTest.kt`
+
+### Implementation for User Story 3
+
+- [ ] T088 [P] [US3] Implementar `Quote` conforme data-model.md seção 1 (`Quote.buyPrice`, `Quote.sellPrice`, `Quote.quotedAt`, `Quote.receivedAt`), com `isFreshForTrading(now)`, em `backend/domain/src/main/kotlin/com/bitcoins/domain/quotation/Quote.kt`
+- [ ] T089 [P] [US3] Implementar o DTO `QuoteResponse` em `shared/src/commonMain/kotlin/com/bitcoins/shared/contracts/QuotationContracts.kt`
+- [ ] T090 [US3] Declarar as portas `QuoteProvider` (`fetchLive`) e `QuoteCache` (corrente e última conhecida) e implementar `GetCurrentQuote` em `backend/application/src/main/kotlin/com/bitcoins/application/quotation/`
+- [ ] T091 [US3] Implementar `MercadoBitcoinQuoteProvider` (`RestClient` sobre o `HttpClient` do JDK, tempos e `User-Agent` configuráveis, conversão de toda falha em `QuoteUnavailable`, preço para 2 casas com arredondamento para baixo) em `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/quotation/MercadoBitcoinQuoteProvider.kt`
+- [ ] T092 [US3] Implementar `RedisQuoteCache` com as chaves `quote:current` (TTL de 30 s) e `quote:last-known` de data-model.md seção 4 em `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/quotation/RedisQuoteCache.kt`, com teste de integração em `backend/infrastructure/src/test/kotlin/com/bitcoins/infrastructure/quotation/RedisQuoteCacheTest.kt`
+- [ ] T093 [US3] Implementar `LiveQuoteGate` (voo compartilhado estrito e vaga `quote:live:slot` de data-model.md seção 4) e fazer o `QuoteProvider` passar por ele; toda resposta válida obtida pelo portão grava `quote:last-known` pela porta `QuoteCache` (vale para telas, compra, venda e coleta), e falha ao gravar não invalida a cotação obtida, em `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/quotation/LiveQuoteGate.kt`
+- [ ] T094 [US3] Implementar `QuoteController` (`GET /quotes/current`), acrescentar `QuoteUnavailable` ao `ErrorResponseMapper` e registrar os beans de cotação em `backend/api/src/main/kotlin/com/bitcoins/api/quotation/QuoteController.kt` e `backend/bootstrap/src/main/kotlin/com/bitcoins/bootstrap/config/QuotationConfig.kt`
+- [ ] T095 [P] [US3] Implementar `QuotationApi` (cotação atual) em `frontend/data/src/commonMain/kotlin/com/bitcoins/frontend/data/QuotationApi.kt`
+- [ ] T096 [US3] Acrescentar a cotação ao `HomeViewModel` e à tela inicial (dois preços, data e hora, aviso de defasagem, estado indisponível) em `frontend/state/src/commonMain/kotlin/com/bitcoins/frontend/state/home/HomeViewModel.kt` e `frontend/ui/src/commonMain/kotlin/com/bitcoins/frontend/ui/home/HomeScreen.kt`
+
+**Checkpoint**: cotação atual visível na tela inicial, com e sem a fonte.
+
+---
+
+## Phase 6: User Story 4 - Compra de bitcoin (Priority: P2)
+
+**Goal**: comprar bitcoin com o saldo pela cotação ao vivo, gerando investimento, lançamento e email.
+
+**Independent Test**: com saldo conhecido e fonte simulada, comprar valores válidos e inválidos e conferir saldo, investimento, extrato e email (quickstart.md 5.3).
+
+**Depends on**: US2 (conta, saldo, outbox) e US3 (cotação ao vivo).
+
+### Tests for User Story 4 ⚠️
+
+- [ ] T097 [P] [US4] Testes unitários de `Investment.purchase` com os cenários 1, 2 e a compra de fração zero da spec (data-model.md seção 2.4, regra de compra; `Investment.quantity`, `Investment.investedAmount`, `Investment.purchasePrice`) em `backend/domain/src/test/kotlin/com/bitcoins/domain/trading/InvestmentPurchaseTest.kt`
+- [ ] T098 [P] [US4] Testes do caso de uso `PurchaseBitcoin` com portas falsas: cotação buscada antes da transação e nunca do cache, cotação recebida há mais de 5 s na efetivação vira `QuoteUnavailable` sem alterar nada (FR-021), conta liberada após espera que deixa a cotação com mais de 5 s vira `QuoteUnavailable` sem nova consulta à fonte, `InsufficientBalance`, `AmountBelowMinimumFraction`, `QuoteUnavailable` mesmo havendo última cotação conhecida, lançamento e evento gravados, em `backend/application/src/test/kotlin/com/bitcoins/application/trading/PurchaseBitcoinTest.kt`
+- [ ] T099 [P] [US4] Teste de contrato HTTP de `POST /investments/purchases` (cada linha da operação em contracts/errors.md, email de compra no Mailpit, com SMTP parado a compra continua válida e surge a linha em `notification_failure` (SC-008), duas compras simultâneas de todo o saldo com exatamente uma aceita) em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/trading/PurchaseApiTest.kt`
+- [ ] T100 [P] [US4] Teste do `PurchaseViewModel` (mostra cotação e saldo, não calcula quantidade, exibe o resultado da resposta, trata cada erro) em `frontend/state/src/commonTest/kotlin/com/bitcoins/frontend/state/trading/PurchaseViewModelTest.kt`
+
+### Implementation for User Story 4
+
+- [ ] T101 [P] [US4] Implementar `Investment` com `purchase` e os campos de data-model.md seção 2.3 (`Investment.customerId`, `Investment.purchasedAt`, `Investment.investedAmount`, `Investment.purchasePrice`, `Investment.quantity`, `Investment.status`, `Investment.origin`, `Investment.sourceInvestmentId`, `Investment.createdAt`, `Investment.liquidatedAt`) em `backend/domain/src/main/kotlin/com/bitcoins/domain/trading/Investment.kt`
+- [ ] T102 [P] [US4] Implementar o DTO `PurchaseResponse` em `shared/src/commonMain/kotlin/com/bitcoins/shared/contracts/TradingContracts.kt`
+- [ ] T103 [US4] Declarar a porta `InvestmentRepository` e implementar o caso de uso `PurchaseBitcoin` (fluxo "Compra" de plan.md, incluindo a conferência da idade da cotação após travar a conta) em `backend/application/src/main/kotlin/com/bitcoins/application/trading/`
+- [ ] T104 [US4] Criar a migration da tabela `investment` conforme data-model.md seção 3: `investment.invested_amount` (`CHECK >= 0`), `investment.purchase_price` e `investment.quantity` (`CHECK > 0`), `investment.status` (`OPEN`, `LIQUIDATED`), `investment.origin` (`PURCHASE`, `REINVESTMENT`), `investment.source_investment_id` (presente se, e somente se, `REINVESTMENT`), `investment.liquidated_at` (presente se, e somente se, `LIQUIDATED`) e o índice parcial `(customer_id, purchased_at, sequence) WHERE status = 'OPEN'`, em `backend/infrastructure/src/main/resources/db/migration/V3__investment.sql`
+- [ ] T105 [US4] Implementar a entidade JPA, o mapeador e o `JpaInvestmentRepository` (inserção e leitura por `customerId`) em `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/persistence/trading/`, com teste de integração em `backend/infrastructure/src/test/kotlin/com/bitcoins/infrastructure/persistence/trading/JpaInvestmentRepositoryTest.kt`
+- [ ] T106 [US4] Acrescentar o modelo de email de compra (valor investido e quantidade comprada) em `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/notification/EmailTemplates.kt`
+- [ ] T107 [US4] Implementar `InvestmentController` com `POST /investments/purchases` (gera o `OperationId`, grava no MDC e o passa ao caso de uso), acrescentar os erros de compra ao `ErrorResponseMapper` e registrar os beans de negociação em `backend/api/src/main/kotlin/com/bitcoins/api/trading/InvestmentController.kt` e `backend/bootstrap/src/main/kotlin/com/bitcoins/bootstrap/config/TradingConfig.kt`
+- [ ] T108 [P] [US4] Implementar `TradingApi` (compra) em `frontend/data/src/commonMain/kotlin/com/bitcoins/frontend/data/TradingApi.kt`
+- [ ] T109 [US4] Implementar `PurchaseViewModel` e a tela de compra (cotação atual, saldo, campo de valor, resultado vindo da API, sem estimativa) em `frontend/state/src/commonMain/kotlin/com/bitcoins/frontend/state/trading/PurchaseViewModel.kt` e `frontend/ui/src/commonMain/kotlin/com/bitcoins/frontend/ui/trading/PurchaseScreen.kt`
+
+**Checkpoint**: compra funcional de ponta a ponta.
+
+---
+
+## Phase 7: User Story 5 - Posição dos investimentos (Priority: P2)
+
+**Goal**: listar os investimentos abertos em ordem FIFO com variação percentual e valor bruto atual.
+
+**Independent Test**: criar investimentos com preços conhecidos e conferir os cálculos contra uma cotação conhecida, inclusive com a fonte fora do ar.
+
+**Depends on**: US4 (investimentos) e US3 (cotação com fallback).
+
+### Tests for User Story 5 ⚠️
+
+- [ ] T110 [P] [US5] Testes unitários de `InvestmentPosition.evaluate` com os cenários 1, 2 e 3a da spec e o arredondamento `FLOOR` do percentual negativo (data-model.md seção 2.4; research.md R-16 D-1) em `backend/domain/src/test/kotlin/com/bitcoins/domain/trading/InvestmentPositionEvaluationTest.kt`
+- [ ] T160 [P] [US5] Testes do caso de uso `GetPosition` com portas falsas (investimentos abertos lidos em FIFO com `customerId`, cotação fresca, fallback com `stale`, sem cotação devolve variação e valor bruto indisponíveis, lista vazia) em `backend/application/src/test/kotlin/com/bitcoins/application/trading/GetPositionTest.kt`
+- [ ] T111 [P] [US5] Teste de contrato HTTP de `GET /investments/position` (lista vazia, ordem FIFO, `stale`, `quote: null` com campos nulos, isolamento entre clientes) em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/trading/PositionApiTest.kt`
+- [ ] T112 [P] [US5] Teste do `PositionViewModel` (lista, vazio, defasado, indisponível) em `frontend/state/src/commonTest/kotlin/com/bitcoins/frontend/state/trading/PositionViewModelTest.kt`
+
+### Implementation for User Story 5
+
+- [ ] T113 [US5] Implementar `InvestmentPosition` com `evaluate` e `VariationPercent` em `backend/domain/src/main/kotlin/com/bitcoins/domain/trading/InvestmentPosition.kt` e `VariationPercent.kt`
+- [ ] T114 [US5] Implementar o caso de uso `GetPosition` (investimentos abertos em FIFO, cotação pelo caminho de telas com fallback) e a consulta `findOpenInFifoOrder(customerId)` no repositório em `backend/application/src/main/kotlin/com/bitcoins/application/trading/GetPosition.kt` e `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/persistence/trading/JpaInvestmentRepository.kt`
+- [ ] T115 [US5] Implementar os DTOs `PositionResponse` e `InvestmentResponse` e o endpoint `GET /investments/position` em `shared/src/commonMain/kotlin/com/bitcoins/shared/contracts/TradingContracts.kt` e `backend/api/src/main/kotlin/com/bitcoins/api/trading/InvestmentController.kt`
+- [ ] T116 [US5] Implementar `PositionViewModel`, a chamada em `TradingApi` e a tela de posição (lista, selo de variação, aviso de defasagem, estado vazio) em `frontend/state/src/commonMain/kotlin/com/bitcoins/frontend/state/trading/PositionViewModel.kt`, `frontend/data/src/commonMain/kotlin/com/bitcoins/frontend/data/TradingApi.kt` e `frontend/ui/src/commonMain/kotlin/com/bitcoins/frontend/ui/trading/PositionScreen.kt`
+
+**Checkpoint**: posição visível e correta.
+
+---
+
+## Phase 8: User Story 6 - Venda de bitcoin (Priority: P3)
+
+**Goal**: resgatar um valor em reais liquidando investimentos em FIFO, com reinvestimento da sobra.
+
+**Independent Test**: com investimentos em datas e preços conhecidos, vender valores que exigem liquidação total, parcial e acima da posição (quickstart.md 5.3).
+
+**Depends on**: US4 e US5.
+
+### Tests for User Story 6 ⚠️
+
+- [ ] T117 [P] [US6] Testes unitários de `InvestmentPosition.executeLiquidation` com os cenários 1, 2, 3, 4 e 7 da spec e os casos de borda (sobra zero, valor creditado menor que o pedido, quantidade vendida zero; data-model.md seção 2.4, regra de venda; research.md R-16 D-2 e D-3) em `backend/domain/src/test/kotlin/com/bitcoins/domain/trading/InvestmentLiquidationTest.kt`
+- [ ] T118 [P] [US6] Testes do caso de uso `SellBitcoin` com portas falsas (cotação ao vivo, cotação recebida há mais de 5 s na efetivação recusada como `QuoteUnavailable` (FR-031), conta liberada após espera que deixa a cotação com mais de 5 s vira `QuoteUnavailable` sem nova consulta à fonte, `AmountExceedsPosition`, `QuoteUnavailable`, um lançamento por resgate com mesma data, hora e cotação, lançamento de reinvestimento, evento) em `backend/application/src/test/kotlin/com/bitcoins/application/trading/SellBitcoinTest.kt`
+- [ ] T119 [P] [US6] Teste de contrato HTTP de `POST /investments/sales` (cada linha da operação em contracts/errors.md, email de venda, com SMTP parado a venda continua válida e surge a linha em `notification_failure` (SC-008), duas vendas simultâneas de toda a posição com exatamente uma aceita e nenhum investimento liquidado duas vezes) em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/trading/SaleApiTest.kt`
+- [ ] T120 [P] [US6] Teste do `SaleViewModel` (mostra cotação e saldo, exibe valor efetivamente resgatado e reinvestimento da resposta, trata cada erro) em `frontend/state/src/commonTest/kotlin/com/bitcoins/frontend/state/trading/SaleViewModelTest.kt`
+
+### Implementation for User Story 6
+
+- [ ] T121 [US6] Implementar `executeLiquidation`, `Redemption` e `Reinvestment` em `InvestmentPosition` e a transição `OPEN` para `LIQUIDATED` em `Investment` (data-model.md `Investment.status`, `Investment.liquidatedAt`, `Investment.sourceInvestmentId`) em `backend/domain/src/main/kotlin/com/bitcoins/domain/trading/InvestmentPosition.kt` e `Investment.kt`
+- [ ] T122 [US6] Implementar o caso de uso `SellBitcoin` (fluxo "Venda" de plan.md, incluindo a conferência da idade da cotação após travar a conta) e a atualização dos investimentos liquidados no repositório em `backend/application/src/main/kotlin/com/bitcoins/application/trading/SellBitcoin.kt` e `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/persistence/trading/JpaInvestmentRepository.kt`
+- [ ] T123 [US6] Implementar o DTO `SaleResponse`, o endpoint `POST /investments/sales` (gera o `OperationId`, grava no MDC e o passa ao caso de uso), os erros de venda no `ErrorResponseMapper` e o modelo de email de venda em `shared/src/commonMain/kotlin/com/bitcoins/shared/contracts/TradingContracts.kt`, `backend/api/src/main/kotlin/com/bitcoins/api/trading/InvestmentController.kt` e `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/notification/EmailTemplates.kt`
+- [ ] T124 [US6] Implementar `SaleViewModel`, a chamada em `TradingApi` e a tela de venda em `frontend/state/src/commonMain/kotlin/com/bitcoins/frontend/state/trading/SaleViewModel.kt`, `frontend/data/src/commonMain/kotlin/com/bitcoins/frontend/data/TradingApi.kt` e `frontend/ui/src/commonMain/kotlin/com/bitcoins/frontend/ui/trading/SaleScreen.kt`
+
+**Checkpoint**: ciclo completo de investimento (depositar, comprar, acompanhar, vender).
+
+---
+
+## Phase 9: User Story 7 - Extrato (Priority: P3)
+
+**Goal**: listar as movimentações com filtro de período e paginação.
+
+**Independent Test**: gerar movimentações de cada tipo em datas distintas e conferir a listagem padrão de 90 dias, o filtro customizado e a paginação (quickstart.md 5.4).
+
+**Depends on**: US2 (lançamentos); os tipos de compra, resgate e reinvestimento aparecem conforme US4 e US6 existirem.
+
+### Tests for User Story 7 ⚠️
+
+- [ ] T125 [P] [US7] Testes do caso de uso `GetStatement` com portas falsas (padrão de 90 dias no calendário de São Paulo, só `from`, só `to`, `InvalidPeriod`, paginação padrão 20 e máxima 100) em `backend/application/src/test/kotlin/com/bitcoins/application/account/GetStatementTest.kt`
+- [ ] T126 [P] [US7] Teste de contrato HTTP de `GET /statement` (ordem, campos por tipo conforme data-model.md seção 2.5, `totalItems`, `INVALID_PERIOD`, códigos de campo de `from`, `to`, `page` e `size`, isolamento entre clientes) em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/account/StatementApiTest.kt`
+- [ ] T127 [P] [US7] Teste do `StatementViewModel` (período padrão, filtro, troca de página, período inválido) em `frontend/state/src/commonTest/kotlin/com/bitcoins/frontend/state/account/StatementViewModelTest.kt`
+
+### Implementation for User Story 7
+
+- [ ] T128 [US7] Implementar o caso de uso `GetStatement` e a leitura paginada em `FinancialLedger` (ordem `occurredAt DESC, sequence DESC`) em `backend/application/src/main/kotlin/com/bitcoins/application/account/GetStatement.kt` e `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/persistence/account/JpaFinancialLedger.kt`
+- [ ] T129 [US7] Implementar os DTOs `StatementResponse` e `LedgerEntryResponse`, a validação de datas e paginação em `/shared/validation`, o endpoint `GET /statement` e o erro `InvalidPeriod` no `ErrorResponseMapper` em `shared/src/commonMain/kotlin/com/bitcoins/shared/contracts/AccountContracts.kt`, `shared/src/commonMain/kotlin/com/bitcoins/shared/validation/StatementValidation.kt` e `backend/api/src/main/kotlin/com/bitcoins/api/account/StatementController.kt`
+- [ ] T130 [US7] Implementar `StatementViewModel`, a chamada em `AccountApi` e a tela de extrato (filtro de período, lista por tipo, paginação) em `frontend/state/src/commonMain/kotlin/com/bitcoins/frontend/state/account/StatementViewModel.kt`, `frontend/data/src/commonMain/kotlin/com/bitcoins/frontend/data/AccountApi.kt` e `frontend/ui/src/commonMain/kotlin/com/bitcoins/frontend/ui/account/StatementScreen.kt`
+
+**Checkpoint**: extrato auditável pela API e pela tela.
+
+---
+
+## Phase 10: User Story 8 - Volume do dia (Priority: P3)
+
+**Goal**: mostrar o total de bitcoin comprado e vendido na plataforma no dia corrente.
+
+**Independent Test**: compras e vendas de clientes distintos hoje e ontem; só as de hoje somam e o reinvestimento não conta (quickstart.md 5.4).
+
+**Depends on**: US4 e US6 para haver volume; sem eles os totais são zero.
+
+### Tests for User Story 8 ⚠️
+
+- [ ] T131 [P] [US8] Teste de contrato HTTP de `GET /market/daily-volume` com os cenários 1 a 5 da spec (soma entre clientes, reinvestimento fora, virada do dia em America/Sao_Paulo, zeros, 401) em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/trading/DailyVolumeApiTest.kt`
+- [ ] T161 [P] [US8] Testes do caso de uso `GetDailyVolume` com portas falsas (limites do dia civil em America/Sao_Paulo passados à consulta, totais zero sem operações) em `backend/application/src/test/kotlin/com/bitcoins/application/trading/GetDailyVolumeTest.kt`
+- [ ] T132 [P] [US8] Teste do `HomeViewModel` para o volume do dia em `frontend/state/src/commonTest/kotlin/com/bitcoins/frontend/state/home/HomeVolumeStateTest.kt`
+
+### Implementation for User Story 8
+
+- [ ] T133 [US8] Implementar `DailyVolume`, o caso de uso `GetDailyVolume` e a consulta agregada sem `customerId` (única exceção, data-model.md seção 2.7) em `backend/domain/src/main/kotlin/com/bitcoins/domain/trading/DailyVolume.kt`, `backend/application/src/main/kotlin/com/bitcoins/application/trading/GetDailyVolume.kt` e `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/persistence/account/JpaFinancialLedger.kt`
+- [ ] T134 [US8] Implementar o DTO `DailyVolumeResponse` e o endpoint `GET /market/daily-volume` em `shared/src/commonMain/kotlin/com/bitcoins/shared/contracts/TradingContracts.kt` e `backend/api/src/main/kotlin/com/bitcoins/api/trading/MarketController.kt`
+- [ ] T135 [US8] Acrescentar o volume do dia ao `HomeViewModel`, a `TradingApi` e à tela inicial em `frontend/state/src/commonMain/kotlin/com/bitcoins/frontend/state/home/HomeViewModel.kt`, `frontend/data/src/commonMain/kotlin/com/bitcoins/frontend/data/TradingApi.kt` e `frontend/ui/src/commonMain/kotlin/com/bitcoins/frontend/ui/home/HomeScreen.kt`
+
+**Checkpoint**: tela inicial completa (saldo, cotação, volume).
+
+---
+
+## Phase 11: User Story 9 - Histórico de cotações (Priority: P3)
+
+**Goal**: coletar a cotação a cada 10 minutos, servir as últimas 24 horas e expurgar pontos com mais de 90 dias.
+
+**Independent Test**: observar coletas nas marcas, consultar o histórico com um ponto ausente por falha e verificar o expurgo.
+
+**Depends on**: US3 (fonte de cotação).
+
+### Tests for User Story 9 ⚠️
+
+- [ ] T136 [P] [US9] Testes unitários de `TenMinuteMark` (truncamento em America/Sao_Paulo, coleta atrasada cai na própria marca) e de `QuoteHistoryPoint` (data-model.md `QuoteHistoryPoint.markAt`) em `backend/domain/src/test/kotlin/com/bitcoins/domain/quotation/TenMinuteMarkTest.kt`
+- [ ] T162 [P] [US9] Testes dos casos de uso `CollectQuote` (grava o ponto na marca do instante da coleta; falha da fonte não grava ponto), `GetQuoteHistory` (janela das últimas 24 horas, ordem cronológica) e `PurgeQuoteHistory` (corte de 90 dias) com portas falsas em `backend/application/src/test/kotlin/com/bitcoins/application/quotation/CollectQuoteTest.kt`, `GetQuoteHistoryTest.kt` e `PurgeQuoteHistoryTest.kt`
+- [ ] T137 [P] [US9] Testes de integração do histórico: duas coletas da mesma marca gravam um ponto, falha da fonte não grava ponto, expurgo remove só pontos com mais de 90 dias, `GET /quotes/history` devolve as últimas 24 horas em ordem cronológica, em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/quotation/QuoteHistoryTest.kt`
+- [ ] T138 [P] [US9] Teste do `QuoteHistoryViewModel` (pontos, lista parcial, vazio) em `frontend/state/src/commonTest/kotlin/com/bitcoins/frontend/state/quotation/QuoteHistoryViewModelTest.kt`
+
+### Implementation for User Story 9
+
+- [ ] T139 [US9] Implementar `TenMinuteMark` e `QuoteHistoryPoint` (data-model.md seção 1: `TenMinuteMark`; seção 2.6: `QuoteHistoryPoint.markAt`, `QuoteHistoryPoint.buyPrice`, `QuoteHistoryPoint.sellPrice`, `QuoteHistoryPoint.quotedAt`), a porta `QuoteHistoryRepository` e os casos de uso `CollectQuote`, `GetQuoteHistory` e `PurgeQuoteHistory` em `backend/domain/src/main/kotlin/com/bitcoins/domain/quotation/TenMinuteMark.kt`, `QuoteHistoryPoint.kt` e `backend/application/src/main/kotlin/com/bitcoins/application/quotation/`
+- [ ] T140 [US9] Criar a migration de `quote_history_point` (data-model.md seção 3: `mark_at` como chave e `CHECK` de marca de 10 minutos) e implementar `JpaQuoteHistoryRepository` com `ON CONFLICT DO NOTHING` em `backend/infrastructure/src/main/resources/db/migration/V4__quote_history.sql` e `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/persistence/quotation/JpaQuoteHistoryRepository.kt`
+- [ ] T141 [US9] Implementar os agendadores de coleta (cron de 10 minutos em America/Sao_Paulo) e de expurgo diário (histórico com mais de 90 dias), o DTO `QuoteHistoryResponse` e o endpoint `GET /quotes/history` em `backend/infrastructure/src/main/kotlin/com/bitcoins/infrastructure/scheduling/QuoteSchedulers.kt`, `shared/src/commonMain/kotlin/com/bitcoins/shared/contracts/QuotationContracts.kt` e `backend/api/src/main/kotlin/com/bitcoins/api/quotation/QuoteController.kt`
+- [ ] T142 [US9] Implementar `QuoteHistoryViewModel`, a chamada em `QuotationApi` e a tela de histórico (gráfico de linha em `Canvas` e tabela dos pontos) em `frontend/state/src/commonMain/kotlin/com/bitcoins/frontend/state/quotation/QuoteHistoryViewModel.kt`, `frontend/data/src/commonMain/kotlin/com/bitcoins/frontend/data/QuotationApi.kt` e `frontend/ui/src/commonMain/kotlin/com/bitcoins/frontend/ui/quotation/QuoteHistoryScreen.kt`
+
+**Checkpoint**: todas as user stories funcionais.
+
+---
+
+## Phase 12: Polish & Cross-Cutting Concerns
+
+**Purpose**: testes obrigatórios de sistema, carga, documentação e entrega.
+
+- [ ] T143 Acrescentar a `backend.yml` e `frontend.yml` a construção e publicação das imagens no GitHub Container Registry na `main` (com `shared` como contexto nomeado) e o acionamento manual da simulação de carga (depende de T151) em `.github/workflows/backend.yml` e `.github/workflows/frontend.yml`
+- [ ] T144 [P] Teste de sistema de SC-002 e SC-003: sequências geradas de depósitos, compras e vendas, sequenciais e simultâneas, verificando as duas identidades ao final, em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/system/LedgerInvariantsTest.kt`
+- [ ] T145 [P] Teste de sistema de SC-004: dois clientes; toda consulta e operação de um nunca devolve nem altera dados do outro, em todas as rotas de contracts/openapi.yaml, em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/system/TenantIsolationTest.kt`
+- [ ] T146 [P] Teste de sistema de FR-052: depósito com compra, compra com venda e duas vendas simultâneas do mesmo cliente, em que cada operação é aceita ou recusada com `OPERATION_IN_PROGRESS` ou `QUOTE_UNAVAILABLE`, e o estado final é igual ao da execução sequencial das operações aceitas, em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/system/ConcurrentOperationsTest.kt`
+- [ ] T147 [P] Teste de sistema de SC-006: com a fonte fora do ar, 100% das compras e vendas recusadas e cotação e posição servidas como defasadas, em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/system/QuoteSourceDownTest.kt`
+- [ ] T149 [P] Teste na `api` que verifica que o `ErrorResponseMapper` cobre todos os valores de `ErrorCode`, em `backend/api/src/test/kotlin/com/bitcoins/api/error/ContractConsistencyTest.kt`
+- [ ] T150 Criar o simulador da fonte de cotação (resposta fixa no formato do ticker) e o serviço `quote-stub` em `deploy/quote-stub/` e `docker-compose.yml`
+- [ ] T151 Criar o módulo `backend/load-tests` com a simulação Gatling de 1.000 clientes, a asserção de p95 abaixo de 2 s para as consultas e a verificação final de SC-002 e SC-003 em `backend/settings.gradle.kts` (inclusão do módulo), `backend/load-tests/build.gradle.kts` e `backend/load-tests/src/gatling/kotlin/com/bitcoins/loadtests/PlatformSimulation.kt` (research.md R-14)
+- [ ] T152 [P] Escrever `README.md` na raiz com pré-requisitos, variáveis de ambiente, execução com Docker e testes no Linux, a partir de quickstart.md
+- [ ] T153 [P] Escrever os ADRs listados em plan.md (camadas, três builds, outbox e Kafka, portão de cotação ao vivo, alinhamento do Kotlin, detekt alpha, termos de uso da fonte) em `docs/adr/`
+- [ ] T154 Executar a validação completa de quickstart.md (seções 3 a 7) com `docker compose up --build` e 2 réplicas, registrando o resultado da simulação de carga, e registrar cada falha como nova tarefa de correção neste arquivo
+
+---
+
+## Dependencies & Execution Order
+
+### Phase Dependencies
+
+- **Setup (Phase 1)**: sem dependências.
+- **Foundational (Phase 2)**: depende do Setup; bloqueia todas as user stories.
+- **User Stories (Phases 3 a 11)**: dependem da Phase 2 e das stories indicadas abaixo.
+- **Polish (Phase 12)**: depende de todas as stories.
+
+### User Story Dependencies
+
+```text
+US1 ─▶ US2 ─┬─▶ US4 ─▶ US5 ─▶ US6
+            │    ▲
+US1 ─▶ US3 ─┴────┘      (frontend de US3, T087 e T096, depende de T080 e T081 de US2)
+US3 ─▶ US9
+US2 ─▶ US7   (tipos de compra e venda aparecem após US4 e US6)
+US4 + US6 ─▶ US8   (sem eles, os totais são zero)
+```
+
+- **US1 (P1)**: só depende da Phase 2.
+- **US2 (P1)**: usa a conta criada no cadastro (US1).
+- **US3 (P2)**: precisa de autenticação (US1). O backend (T082 a T094) é independente de US2; o frontend (T087, T095, T096) altera `HomeViewModel.kt` e `HomeScreen.kt`, criados em US2 (T080, T081).
+- **US4 (P2)**: precisa de US2 e US3.
+- **US5 (P2)**: precisa de US4.
+- **US6 (P3)**: precisa de US4 e US5.
+- **US7 (P3)**: precisa de US2.
+- **US8 (P3)**: precisa de US2; ganha conteúdo com US4 e US6.
+- **US9 (P3)**: precisa de US3.
+
+### Within Each User Story
+
+- Testes primeiro, falhando; depois domínio, aplicação, infraestrutura, API, frontend.
+- Tarefas que tocam o mesmo arquivo (`ErrorResponseMapper.kt`, `InvestmentController.kt`, `HomeViewModel.kt`, `HomeScreen.kt`, `TradingContracts.kt`, `docker-compose.yml`) nunca rodam em paralelo.
+
+### Parallel Opportunities
+
+- Phase 1: T004 a T008 e T010 em paralelo após T001 a T003.
+- Phase 2: núcleo do backend (T011 a T016), `/shared` (T017 a T022) e casca do frontend (T036 a T040) são três frentes independentes.
+- Após US1: US2 e o backend de US3 em paralelo, exceto T077 e T094, que editam `ErrorResponseMapper.kt`; o frontend de US3 começa depois de T081. Após US3: US9 em paralelo com US4. Após US2: US7 em paralelo.
+- Em cada story, todas as tarefas de teste marcadas com [P] rodam juntas, e backend e frontend avançam em paralelo depois que os DTOs de `/shared` existem.
+- Phase 12: T144 a T147, T149, T152 e T153 em paralelo; T143 depois de T151.
+
+---
+
+## Parallel Example: User Story 1
+
+```bash
+# Testes de US1 juntos:
+Task: "T043 Testes unitários de EmailAddress e Customer"
+Task: "T044 Testes de RegisterCustomer e Login com portas falsas"
+Task: "T045 Testes de contrato HTTP de /customers e /auth/login"
+Task: "T046 Testes de validação de identidade em /shared"
+Task: "T047 Testes dos ViewModels de cadastro e login"
+Task: "T148 Teste de segurança do log de cadastro e login"
+
+# Depois, em arquivos independentes:
+Task: "T048 Customer, EmailAddress, PasswordHash"
+Task: "T049 Validação de identidade em /shared"
+Task: "T050 DTOs de identidade"
+Task: "T054 Argon2PasswordHasher"
+Task: "T055 JwtAccessTokenIssuer"
+Task: "T056 RedisLoginAttemptTracker"
+```
+
+---
+
+## Implementation Strategy
+
+### MVP First (US1 + US2)
+
+1. Phase 1 e Phase 2.
+2. US1: conta e acesso. **Parar e validar** (quickstart.md 5.1).
+3. US2: depósito e saldo. **Parar e validar** (quickstart.md 5.2 e 5.6).
+4. O MVP já é verificável e auditável: cadastro, login, depósito, saldo e notificação.
+
+### Incremental Delivery
+
+1. MVP (US1 + US2).
+2. US3, depois US4 e US5: a plataforma passa a investir e acompanhar.
+3. US6: fecha o ciclo com a venda.
+4. US7, US8 e US9: auditoria e informação.
+5. Phase 12: invariantes de sistema, carga, documentação.
+
+### Parallel Team Strategy
+
+Depois da Phase 2 e de US1: uma pessoa em US2 e depois US7; outra em US3 e depois US9; a
+terceira no frontend, acompanhando cada story. US4, US5 e US6 seguem em sequência quando US2 e
+US3 terminarem.
+
+---
+
+## Notes
+
+- Toda tarefa termina com `./gradlew check` passando no build afetado (testes, ktlint e detekt).
+- Nenhuma exceção atravessa camadas: cada adaptador novo converte as falhas da sua tecnologia em `Outcome`.
+- Todo método novo de repositório de dados de cliente recebe `customerId`.
+- Commit ao fim de cada tarefa ou grupo lógico; parar em cada checkpoint para validar a story.
