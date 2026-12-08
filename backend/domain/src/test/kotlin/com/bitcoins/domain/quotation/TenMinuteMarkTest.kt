@@ -69,7 +69,7 @@ class TenMinuteMarkTest {
         val later = TenMinuteMark.containing(Instant.parse("2026-12-07T11:20:00Z"))
 
         assertTrue(earlier < later)
-        assertEquals(later, earlier.next())
+        assertEquals(later, TenMinuteMark.containing(earlier.instant.plus(TenMinuteMark.INTERVAL)))
     }
 
     @Test
@@ -99,14 +99,17 @@ class TenMinuteMarkTest {
         val now = Instant.parse("2026-12-07T11:10:00Z")
         val window = QuoteHistoryWindow.last24Hours(now)
 
-        assertFalse(window.contains(TenMinuteMark.containing(Instant.parse("2026-12-06T11:10:00Z"))))
-        assertTrue(window.contains(TenMinuteMark.containing(Instant.parse("2026-12-06T11:20:00Z"))))
-        assertTrue(window.contains(TenMinuteMark.containing(now)))
+        fun inWindow(mark: TenMinuteMark) = mark.instant > window.after && mark.instant <= window.until
+
+        assertFalse(inWindow(TenMinuteMark.containing(Instant.parse("2026-12-06T11:10:00Z"))))
+        assertTrue(inWindow(TenMinuteMark.containing(Instant.parse("2026-12-06T11:20:00Z"))))
+        assertTrue(inWindow(TenMinuteMark.containing(now)))
         val marks =
-            generateSequence(TenMinuteMark.containing(Instant.parse("2026-12-06T00:00:00Z"))) { it.next() }
-                .takeWhile { it.instant <= now }
-                .count(window::contains)
-        assertEquals(QuoteHistoryWindow.MAX_POINTS, marks)
+            generateSequence(Instant.parse("2026-12-06T00:00:00Z")) { it.plus(TenMinuteMark.INTERVAL) }
+                .takeWhile { it <= now }
+                .map(TenMinuteMark::containing)
+                .count(::inWindow)
+        assertEquals(144, marks)
     }
 
     @Test

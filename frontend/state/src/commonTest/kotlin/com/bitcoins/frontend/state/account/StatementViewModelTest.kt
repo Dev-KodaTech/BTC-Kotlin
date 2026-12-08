@@ -1,6 +1,7 @@
 package com.bitcoins.frontend.state.account
 
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.identity.apiError
 import com.bitcoins.shared.constants.ErrorCode
@@ -62,6 +63,7 @@ class StatementViewModelTest {
                         btcQuantity = "0,00050000 BTC",
                         price = "R$ 500.000,00",
                         priceLabel = "Preço original",
+                        originInvestmentId = "inv-1",
                     ),
                     StatementItem(
                         id = "e4",
@@ -72,6 +74,7 @@ class StatementViewModelTest {
                         btcQuantity = "0,00050000 BTC",
                         price = "R$ 550.000,00",
                         priceLabel = "Cotação usada",
+                        originInvestmentId = "inv-1",
                     ),
                     StatementItem(
                         id = "e2",
@@ -82,6 +85,7 @@ class StatementViewModelTest {
                         btcQuantity = "0,00100000 BTC",
                         price = "R$ 500.000,00",
                         priceLabel = "Cotação usada",
+                        originInvestmentId = null,
                     ),
                     StatementItem(
                         id = "e1",
@@ -92,6 +96,7 @@ class StatementViewModelTest {
                         btcQuantity = null,
                         price = null,
                         priceLabel = null,
+                        originInvestmentId = null,
                     ),
                 ),
                 state.items,
@@ -113,8 +118,8 @@ class StatementViewModelTest {
     @Test
     fun filterWithBothDatesRequestsTheFirstPageOfThatPeriod() =
         runTest {
-            viewModel.onFromChange("2026-08-09")
-            viewModel.onToChange("2026-12-07")
+            viewModel.onFromChange("09/08/2026")
+            viewModel.onToChange("07/12/2026")
 
             viewModel.applyFilter()
 
@@ -125,13 +130,13 @@ class StatementViewModelTest {
     @Test
     fun filterWithOnlyOneDateSendsOnlyThatDate() =
         runTest {
-            viewModel.onFromChange("2026-01-01")
+            viewModel.onFromChange("01/01/2026")
             viewModel.applyFilter()
             assertEquals(StatementCall("2026-01-01", null, 0, 20), api.statementCalls.last())
             assertEquals("De 01/01/2026 até hoje", viewModel.state.value.periodDescription)
 
             viewModel.onFromChange("")
-            viewModel.onToChange("2026-06-30")
+            viewModel.onToChange("30/06/2026")
             viewModel.applyFilter()
             assertEquals(StatementCall(null, "2026-06-30", 0, 20), api.statementCalls.last())
             assertEquals("Até 30/06/2026", viewModel.state.value.periodDescription)
@@ -140,29 +145,31 @@ class StatementViewModelTest {
     @Test
     fun malformedDatesAreRejectedOnTheScreenWithoutCallingTheApi() =
         runTest {
-            viewModel.onFromChange("07/12/2026")
-            viewModel.onToChange("2026-02-30")
+            viewModel.onFromChange("2026-12-07")
+            viewModel.onToChange("30/02/2026")
 
             viewModel.applyFilter()
 
             assertEquals(emptyList(), api.statementCalls)
             val state = viewModel.state.value
-            assertEquals(FieldErrorCode.INVALID_DATE.message, state.fromError)
-            assertEquals(FieldErrorCode.INVALID_DATE.message, state.toError)
+            assertEquals(BrInput.INVALID_DATE, state.fromError)
+            assertEquals(BrInput.INVALID_DATE, state.toError)
 
-            viewModel.onFromChange("2026-12-01")
+            viewModel.onFromChange("01/12/2026")
             assertNull(viewModel.state.value.fromError)
         }
 
     @Test
-    fun invertedPeriodIsRejectedOnTheScreenWithTheContractMessage() =
+    fun invertedPeriodIsDecidedByTheApi() =
         runTest {
-            viewModel.onFromChange("2026-12-31")
-            viewModel.onToChange("2026-12-01")
+            // A regra do período (FR-039) fica só no domínio: a tela envia e mostra a recusa.
+            api.statementResult = apiError(ErrorCode.INVALID_PERIOD)
+            viewModel.onFromChange("31/12/2026")
+            viewModel.onToChange("01/12/2026")
 
             viewModel.applyFilter()
 
-            assertEquals(emptyList(), api.statementCalls)
+            assertEquals(listOf(StatementCall("2026-12-31", "2026-12-01", 0, 20)), api.statementCalls)
             assertEquals(ErrorCode.INVALID_PERIOD.message, viewModel.state.value.error)
         }
 
@@ -171,7 +178,7 @@ class StatementViewModelTest {
         runTest {
             viewModel.refresh()
             api.statementResult = apiError(ErrorCode.INVALID_PERIOD)
-            viewModel.onFromChange("2026-12-08")
+            viewModel.onFromChange("08/12/2026")
 
             viewModel.applyFilter()
 
@@ -194,14 +201,38 @@ class StatementViewModelTest {
             viewModel.refresh()
 
             val state = viewModel.state.value
-            assertEquals(FieldErrorCode.INVALID_DATE.message, state.fromError)
-            assertEquals(FieldErrorCode.INVALID_DATE.message, state.toError)
+            assertEquals(BrInput.INVALID_DATE, state.fromError)
+            assertEquals(BrInput.INVALID_DATE, state.toError)
+            assertNull(state.error)
+        }
+
+    @Test
+    fun paginationErrorsFromTheApiShowTheFieldMessage() =
+        runTest {
+            api.statementResult = apiError(ErrorCode.VALIDATION_FAILED, "size" to FieldErrorCode.INVALID_PAGE_SIZE)
+
+            viewModel.refresh()
+
+            assertEquals(
+                "${ErrorCode.VALIDATION_FAILED.message} size: ${FieldErrorCode.INVALID_PAGE_SIZE.message}",
+                viewModel.state.value.error,
+            )
+        }
+
+    @Test
+    fun aCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
+        runTest {
+            api.statementResult = apiError(ErrorCode.QUOTE_UNAVAILABLE)
+
+            viewModel.refresh()
+
+            assertEquals(UiMessages.UNEXPECTED_RESPONSE, viewModel.state.value.error)
         }
 
     @Test
     fun pagesMoveForwardAndBackKeepingTheAppliedPeriod() =
         runTest {
-            viewModel.onFromChange("2026-01-01")
+            viewModel.onFromChange("01/01/2026")
             viewModel.applyFilter()
             assertFalse(viewModel.state.value.hasPrevious)
             assertTrue(viewModel.state.value.hasNext)
@@ -213,7 +244,7 @@ class StatementViewModelTest {
             assertTrue(viewModel.state.value.hasPrevious)
 
             // O texto do campo mudou, mas o filtro só vale depois de aplicado.
-            viewModel.onFromChange("2026-05-05")
+            viewModel.onFromChange("05/05/2026")
             api.statementResult = ApiResult.Success(FakeAccountApi.statement.copy(page = 0))
             viewModel.previousPage()
             assertEquals(StatementCall("2026-01-01", null, 0, 20), api.statementCalls.last())
@@ -244,7 +275,7 @@ class StatementViewModelTest {
             api.statementResult = ApiResult.Success(FakeAccountApi.statement.copy(page = 1))
             viewModel.nextPage()
 
-            viewModel.onToChange("2026-12-01")
+            viewModel.onToChange("01/12/2026")
             viewModel.applyFilter()
 
             assertEquals(StatementCall(null, "2026-12-01", 0, 20), api.statementCalls.last())
@@ -253,8 +284,8 @@ class StatementViewModelTest {
     @Test
     fun clearingTheFilterReturnsToTheDefaultPeriod() =
         runTest {
-            viewModel.onFromChange("2026-01-01")
-            viewModel.onToChange("2026-02-01")
+            viewModel.onFromChange("01/01/2026")
+            viewModel.onToChange("01/02/2026")
             viewModel.applyFilter()
 
             viewModel.clearFilter()

@@ -30,10 +30,13 @@ class InMemoryQuoteCache(
     var current: Quote? = null,
     var lastKnown: Quote? = null,
     var unavailable: Boolean = false,
+    /** Só as gravações falham; as leituras seguem respondendo. */
+    var writesUnavailable: Boolean = false,
 ) : QuoteCache {
     override fun current(): Outcome<Quote?, DependencyUnavailable> = read { current }
 
-    override fun storeCurrent(quote: Quote): Outcome<Unit, DependencyUnavailable> = read { current = quote }
+    override fun storeCurrent(quote: Quote): Outcome<Unit, DependencyUnavailable> =
+        if (writesUnavailable) Outcome.Failure(DependencyUnavailable) else read { current = quote }
 
     override fun lastKnown(): Outcome<Quote?, DependencyUnavailable> = read { lastKnown }
 

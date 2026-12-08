@@ -3,6 +3,7 @@ package com.bitcoins.bootstrap.trading
 import com.bitcoins.bootstrap.IntegrationTestBase
 import com.bitcoins.bootstrap.account.AccountApiClient
 import com.bitcoins.bootstrap.account.AuthenticatedCustomer
+import com.bitcoins.bootstrap.account.InFlightOperation
 import com.bitcoins.bootstrap.account.body
 import com.bitcoins.infrastructure.MailpitContainer
 import com.bitcoins.shared.constants.ApiHeaders
@@ -452,6 +453,51 @@ class SaleApiTest : IntegrationTestBase() {
         assertError(api.sale(ana, "100.01", saleKey), 422, ErrorCode.IDEMPOTENCY_KEY_REUSED)
         assertEquals(1, saleEvents())
         assertEquals(2, saleEntries())
+    }
+
+    @Test
+    fun `repeticao com a fonte fora do ar devolve 201 com o resultado original sem vender de novo`() {
+        val ana = api.registerAndLogin("ana@exemplo.com")
+        insertInvestment(ana, "2026-01-01T12:00:00Z", price = "400000.00")
+        insertInvestment(ana, "2026-01-02T12:00:00Z", price = "450000.00")
+        val first = api.sale(ana, "750.00", key)
+        source.available = false
+        redis.delete("quote:live:slot")
+
+        val again = api.sale(ana, "750.00", key)
+
+        assertEquals(201, first.response.status, first.body())
+        assertEquals(201, again.response.status, again.body())
+        assertEquals("true", again.response.getHeader(ApiHeaders.IDEMPOTENT_REPLAYED))
+        assertEquals(first.body(), again.body())
+        assertEquals("750.00", balanceOf(ana))
+        assertEquals(3, saleEntries())
+        assertEquals(1, saleEvents())
+    }
+
+    @Test
+    fun `repeticao durante a primeira execucao responde 409 e a posterior devolve o resultado original`() {
+        val ana = api.registerAndLogin("ana@exemplo.com")
+        insertInvestment(ana, "2026-01-01T12:00:00Z")
+
+        InFlightOperation(jdbc, transactionManager, ana.id, key, "SALE", "100.00") {
+            api.sale(ana, "100.00", key)
+        }.use { inFlight ->
+            redis.delete("quote:live:slot")
+            assertError(api.sale(ana, "100.00", key), 409, ErrorCode.OPERATION_IN_PROGRESS)
+            assertNothingSold(ana, openInvestments = 1)
+
+            val first = inFlight.finish()
+            redis.delete("quote:live:slot")
+            val after = api.sale(ana, "100.00", key)
+
+            assertEquals(201, first.response.status, first.body())
+            assertEquals(201, after.response.status, after.body())
+            assertEquals("true", after.response.getHeader(ApiHeaders.IDEMPOTENT_REPLAYED))
+            assertEquals(first.body(), after.body())
+        }
+        assertEquals("100.00", balanceOf(ana))
+        assertEquals(1, saleEvents())
     }
 
     private fun sold(result: MvcResult): SaleResponse {

@@ -1,6 +1,8 @@
 package com.bitcoins.frontend.state.account
 
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.state.BrInput
+import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.identity.apiError
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
@@ -39,7 +41,7 @@ class DepositViewModelTest {
     @Test
     fun successShowsTheConfirmationFormattedAndClearsTheField() =
         runTest {
-            viewModel.onAmountChange("1000.00")
+            viewModel.onAmountChange("1.000,00")
 
             viewModel.submit()
 
@@ -59,17 +61,17 @@ class DepositViewModelTest {
         runTest {
             val cases =
                 mapOf(
-                    "" to FieldErrorCode.REQUIRED,
-                    "10,50" to FieldErrorCode.INVALID_AMOUNT_FORMAT,
-                    "0" to FieldErrorCode.AMOUNT_NOT_POSITIVE,
-                    "-1" to FieldErrorCode.AMOUNT_NOT_POSITIVE,
-                    "10.001" to FieldErrorCode.AMOUNT_TOO_MANY_DECIMALS,
-                    "10000000.01" to FieldErrorCode.AMOUNT_ABOVE_LIMIT,
+                    "" to FieldErrorCode.REQUIRED.message,
+                    "10.50" to BrInput.INVALID_AMOUNT_FORMAT,
+                    "0" to FieldErrorCode.AMOUNT_NOT_POSITIVE.message,
+                    "-1" to FieldErrorCode.AMOUNT_NOT_POSITIVE.message,
+                    "10,001" to FieldErrorCode.AMOUNT_TOO_MANY_DECIMALS.message,
+                    "10.000.000,01" to FieldErrorCode.AMOUNT_ABOVE_LIMIT.message,
                 )
-            cases.forEach { (amount, code) ->
+            cases.forEach { (amount, message) ->
                 viewModel.onAmountChange(amount)
                 viewModel.submit()
-                assertEquals(code.message, viewModel.state.value.amountError, "valor: $amount")
+                assertEquals(message, viewModel.state.value.amountError, "valor: $amount")
             }
             assertEquals(emptyList(), api.depositRequests)
         }
@@ -100,6 +102,70 @@ class DepositViewModelTest {
             assertEquals(FieldErrorCode.AMOUNT_ABOVE_LIMIT.message, viewModel.state.value.amountError)
             assertNull(viewModel.state.value.error)
             assertEquals("100", viewModel.state.value.amount)
+        }
+
+    @Test
+    fun amountTypedInBrazilianFormatIsSentInTheNeutralFormat() =
+        runTest {
+            listOf("1234,56", "1.234,56").forEach { typed ->
+                viewModel.onAmountChange(typed)
+                viewModel.submit()
+            }
+
+            assertEquals(listOf(AmountRequest("1234.56"), AmountRequest("1234.56")), api.depositRequests)
+        }
+
+    @Test
+    fun formatErrorFromTheApiIsShownWithTheScreenFormat() =
+        runTest {
+            api.depositResult = apiError(ErrorCode.VALIDATION_FAILED, "amount" to FieldErrorCode.INVALID_AMOUNT_FORMAT)
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+
+            assertEquals(BrInput.INVALID_AMOUNT_FORMAT, viewModel.state.value.amountError)
+        }
+
+    @Test
+    fun validationFailedOnTheIdempotencyKeyShowsTheFieldMessage() =
+        runTest {
+            api.depositResult =
+                apiError(ErrorCode.VALIDATION_FAILED, "Idempotency-Key" to FieldErrorCode.INVALID_IDEMPOTENCY_KEY)
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+
+            val state = viewModel.state.value
+            assertNull(state.amountError)
+            val reason = FieldErrorCode.INVALID_IDEMPOTENCY_KEY.message
+            assertEquals("${ErrorCode.VALIDATION_FAILED.message} Idempotency-Key: $reason", state.error)
+        }
+
+    @Test
+    fun eachContractErrorOfTheRouteShowsItsMessage() =
+        runTest {
+            listOf(
+                ErrorCode.IDEMPOTENCY_KEY_REUSED,
+                ErrorCode.SERVICE_UNAVAILABLE,
+                ErrorCode.INTERNAL_ERROR,
+                ErrorCode.UNAUTHENTICATED,
+            ).forEach { code ->
+                api.depositResult = apiError(code)
+                viewModel.onAmountChange("100")
+                viewModel.submit()
+                assertEquals(code.message, viewModel.state.value.error, "$code")
+            }
+        }
+
+    @Test
+    fun aCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
+        runTest {
+            api.depositResult = apiError(ErrorCode.INSUFFICIENT_BALANCE)
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+
+            assertEquals(UiMessages.UNEXPECTED_RESPONSE, viewModel.state.value.error)
         }
 
     @Test

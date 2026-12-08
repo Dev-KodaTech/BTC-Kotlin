@@ -2,6 +2,7 @@ package com.bitcoins.domain.quotation
 
 import com.bitcoins.domain.shared.BitcoinPrice
 import com.bitcoins.domain.shared.Outcome
+import com.bitcoins.domain.shared.PlatformTimeZone
 import java.time.Duration
 import java.time.Instant
 
@@ -59,25 +60,20 @@ class QuoteHistoryPoint private constructor(
          * São Paulo (FR-048). Pontos com marca anterior ao corte têm mais de 90 dias.
          */
         fun retentionCutoff(now: Instant): Instant =
-            now.atZone(TenMinuteMark.ZONE).minusDays(RETENTION_DAYS).toInstant()
+            now.atZone(PlatformTimeZone.ZONE).minusDays(RETENTION_DAYS).toInstant()
     }
 }
 
 /**
  * Janela de consulta do histórico (FR-046): marcas em `(after, until]`. Com o início exclusivo, as
- * últimas 24 horas têm no máximo [MAX_POINTS] marcas (SC-005).
+ * últimas 24 horas têm no máximo 144 marcas (SC-005).
  */
 data class QuoteHistoryWindow(
     val after: Instant,
     val until: Instant,
 ) {
-    fun contains(mark: TenMinuteMark): Boolean = mark.instant > after && mark.instant <= until
-
     companion object {
         val LENGTH: Duration = Duration.ofHours(24)
-
-        /** 24 horas divididas em marcas de 10 minutos. */
-        const val MAX_POINTS = 144
 
         fun last24Hours(now: Instant): QuoteHistoryWindow = QuoteHistoryWindow(now.minus(LENGTH), now)
     }

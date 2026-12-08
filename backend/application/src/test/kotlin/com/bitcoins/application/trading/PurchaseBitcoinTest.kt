@@ -324,6 +324,43 @@ class PurchaseBitcoinTest {
     }
 
     @Test
+    fun `repetir com a fonte fora do ar devolve o resultado gravado sem comprar de novo`() {
+        source.enqueue(Outcome.Success(liveQuote))
+        val first = (purchase(command(ana, "500.00")) as Outcome.Success).value
+        source.enqueue(Outcome.Failure(QuoteUnavailable))
+
+        val again = purchase(command(ana, "500.00", otherOperation))
+
+        assertEquals(Outcome.Success(first.copy(replayed = true)), again)
+        assertEquals(money("500.00"), accounts.accounts.getValue(ana.id).balance)
+        assertEquals(1, investments.investments.size)
+        assertEquals(1, events.events.size)
+    }
+
+    @Test
+    fun `com a fonte fora do ar, chave de outro pedido e recusada e chave livre vira QuoteUnavailable`() {
+        source.enqueue(Outcome.Success(liveQuote))
+        purchase(command(ana, "500.00"))
+
+        source.enqueue(Outcome.Failure(QuoteUnavailable))
+        assertEquals(Outcome.Failure(PurchaseError.IdempotencyKeyReused), purchase(command(ana, "499.99")))
+        source.enqueue(Outcome.Failure(QuoteUnavailable))
+        assertEquals(
+            Outcome.Failure(PurchaseError.QuoteUnavailable),
+            purchase(command(ana, "500.00", key = IdempotencyKey(UUID.randomUUID()))),
+        )
+        assertEquals(1, investments.investments.size)
+    }
+
+    @Test
+    fun `com a fonte fora do ar e a chave ilegivel, a resposta e inconclusiva`() {
+        source.enqueue(Outcome.Failure(QuoteUnavailable))
+        keys.unavailable = true
+
+        assertEquals(Outcome.Failure(PurchaseError.ServiceUnavailable), purchase(command(ana, "500.00")))
+    }
+
+    @Test
     fun `a mesma chave com outro valor ou de outra operacao e recusada sem alterar nada`() {
         source.enqueue(Outcome.Success(liveQuote))
         purchase(command(ana, "500.00"))

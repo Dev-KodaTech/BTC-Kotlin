@@ -28,10 +28,10 @@ data class Customer(
         ): Outcome<Customer, IdentityError> {
             val trimmed = name.trim()
             val length = trimmed.codePointCount(0, trimmed.length)
-            return if (length in 1..NAME_MAX_LENGTH) {
-                Outcome.Success(Customer(id, trimmed, email, passwordHash, registeredAt))
-            } else {
-                Outcome.Failure(IdentityError.InvalidName)
+            return when {
+                length == 0 -> Outcome.Failure(IdentityError.NameRequired)
+                length > NAME_MAX_LENGTH -> Outcome.Failure(IdentityError.NameTooLong)
+                else -> Outcome.Success(Customer(id, trimmed, email, passwordHash, registeredAt))
             }
         }
     }

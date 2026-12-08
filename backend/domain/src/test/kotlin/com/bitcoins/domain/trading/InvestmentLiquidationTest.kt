@@ -64,7 +64,8 @@ class InvestmentLiquidationTest {
         assertEquals(listOf(i1.id, i2.id), liquidation.liquidated.map { it.id })
         assertTrue(liquidation.liquidated.all { it.status == InvestmentStatus.LIQUIDATED && it.liquidatedAt == now })
 
-        val reinvestment = assertIs<Investment>(liquidation.reinvestment)
+        assertEquals(i2.id, liquidation.reinvestment?.source)
+        val reinvestment = assertIs<Reinvestment>(liquidation.reinvestment).investment
         assertEquals(reinvestmentId, reinvestment.id)
         assertEquals(customerId, reinvestment.customerId)
         assertEquals(InvestmentOrigin.REINVESTMENT, reinvestment.origin)
@@ -141,7 +142,7 @@ class InvestmentLiquidationTest {
         assertEquals(money("99.99"), redemption.redeemedAmount)
         assertEquals(money("99.99"), liquidation.totalRedeemed)
         assertTrue(liquidation.totalRedeemed < money("100.00"))
-        assertEquals(btc("0.00970000"), liquidation.reinvestment?.quantity)
+        assertEquals(btc("0.00970000"), liquidation.reinvestment?.investment?.quantity)
     }
 
     @Test
@@ -172,7 +173,7 @@ class InvestmentLiquidationTest {
         val liquidation = liquidate(listOf(i1, i2), requested = "500.00", buy = "301234.56")
 
         val reached = liquidation.liquidated.fold(BitcoinAmount.ZERO) { sum, investment -> sum + investment.quantity }
-        val reinvested = liquidation.reinvestment?.quantity ?: BitcoinAmount.ZERO
+        val reinvested = liquidation.reinvestment?.investment?.quantity ?: BitcoinAmount.ZERO
         assertEquals(reached, liquidation.soldQuantity + reinvested)
     }
 
@@ -191,7 +192,7 @@ class InvestmentLiquidationTest {
             ),
             liquidation.redemptions,
         )
-        assertEquals(btc("0.00080000"), liquidation.reinvestment?.quantity)
+        assertEquals(btc("0.00080000"), liquidation.reinvestment?.investment?.quantity)
     }
 
     @Test
@@ -246,7 +247,7 @@ class InvestmentLiquidationTest {
         buy: String,
     ): Liquidation =
         assertIs<Outcome.Success<Liquidation>>(
-            InvestmentPosition(investments).executeLiquidation(amount(requested), quote(buy), now, ::nextId),
+            position(investments).executeLiquidation(amount(requested), quote(buy), now, ::nextId),
         ).value
 
     private fun nextId(): InvestmentId {
@@ -254,7 +255,10 @@ class InvestmentLiquidationTest {
         return reinvestmentId
     }
 
-    private fun position(vararg investments: Investment): InvestmentPosition = InvestmentPosition(investments.toList())
+    private fun position(vararg investments: Investment): InvestmentPosition = position(investments.toList())
+
+    private fun position(investments: List<Investment>): InvestmentPosition =
+        assertIs<Outcome.Success<InvestmentPosition>>(InvestmentPosition.of(investments)).value
 
     private fun open(
         index: Long,

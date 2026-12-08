@@ -63,7 +63,11 @@ class RegisterCustomerTest {
 
     @Test
     fun `nome invalido e recusado`() {
-        assertEquals(Outcome.Failure(RegisterCustomerError.InvalidName), registerCustomer(ana.copy(name = "  ")))
+        assertEquals(Outcome.Failure(RegisterCustomerError.NameRequired), registerCustomer(ana.copy(name = "  ")))
+        assertEquals(
+            Outcome.Failure(RegisterCustomerError.NameTooLong),
+            registerCustomer(ana.copy(name = "a".repeat(Customer.NAME_MAX_LENGTH + 1))),
+        )
         assertEquals(emptyList(), customers.customers)
     }
 

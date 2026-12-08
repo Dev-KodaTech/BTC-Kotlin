@@ -38,6 +38,33 @@ class QuoteTest {
     }
 
     @Test
+    fun `da fonte, buy maior que sell e conferido antes do corte para 2 casas (FR-019)`() {
+        val result = Quote.fromSource(BigDecimal("100.009"), BigDecimal("100.001"), quotedAt, receivedAt)
+
+        assertEquals(Outcome.Failure(QuoteError.BuyAboveSell), result)
+    }
+
+    @Test
+    fun `da fonte, preco zero, negativo ou que vira zero no corte e recusado`() {
+        listOf("0", "-1.00", "0.004").forEach { raw ->
+            assertEquals(
+                Outcome.Failure(QuoteError.NotPositive),
+                Quote.fromSource(BigDecimal(raw), BigDecimal("100.00"), quotedAt, receivedAt),
+                raw,
+            )
+        }
+    }
+
+    @Test
+    fun `da fonte, os precos sao cortados para 2 casas para baixo (FR-049)`() {
+        val result = Quote.fromSource(BigDecimal("263899.999"), BigDecimal("264100.009"), quotedAt, receivedAt)
+
+        val quote = assertIs<Outcome.Success<Quote>>(result).value
+        assertEquals(price("263899.99"), quote.buyPrice)
+        assertEquals(price("264100.00"), quote.sellPrice)
+    }
+
+    @Test
     fun `serve para negociar ate 5 segundos depois de recebida (FR-021, FR-031)`() {
         val quote = quote()
 

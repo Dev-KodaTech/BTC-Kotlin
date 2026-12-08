@@ -38,19 +38,6 @@ object StatementValidation {
             else -> null
         }
 
-    /**
-     * `true` quando as duas datas são válidas e a inicial é posterior à final. É a regra do domínio
-     * (`InvalidPeriod`), repetida aqui só para a tela avisar sem chamar a API.
-     */
-    fun isInvertedPeriod(
-        from: String?,
-        to: String?,
-    ): Boolean {
-        val start = from?.let(::parseDate)
-        val end = to?.let(::parseDate)
-        return start != null && end != null && start > end
-    }
-
     private fun parseDate(raw: String): LocalDate? =
         if (!isoDate.matches(raw)) {
             null

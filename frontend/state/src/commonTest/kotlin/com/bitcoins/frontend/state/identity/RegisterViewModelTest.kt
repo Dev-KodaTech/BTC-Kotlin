@@ -142,6 +142,17 @@ class RegisterViewModelTest {
         }
 
     @Test
+    fun aCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
+        runTest {
+            api.registerResult = apiError(ErrorCode.INVALID_CREDENTIALS)
+            fill()
+
+            viewModel.submit()
+
+            assertEquals(UiMessages.UNEXPECTED_RESPONSE, viewModel.state.value.error)
+        }
+
+    @Test
     fun networkFailureShowsAConnectionMessage() =
         runTest {
             api.registerResult = ApiResult.NetworkFailure

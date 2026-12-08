@@ -49,12 +49,13 @@ class ErrorResponseMapper {
             .body(bodyOf(code, fields))
 
     /**
-     * Erros do cadastro. `InvalidName` e `InvalidEmail` vêm do domínio, que repete as regras de
+     * Erros do cadastro. Os de nome e `InvalidEmail` vêm do domínio, que repete as regras de
      * formato já aplicadas na borda; só ocorrem se a validação Jakarta for contornada.
      */
     fun toResponse(error: RegisterCustomerError): ResponseEntity<ErrorResponse> =
         when (error) {
-            RegisterCustomerError.InvalidName -> validationFailed("name", FieldErrorCode.REQUIRED)
+            RegisterCustomerError.NameRequired -> validationFailed("name", FieldErrorCode.REQUIRED)
+            RegisterCustomerError.NameTooLong -> validationFailed("name", FieldErrorCode.TOO_LONG)
             RegisterCustomerError.InvalidEmail -> validationFailed("email", FieldErrorCode.INVALID_EMAIL)
             RegisterCustomerError.EmailAlreadyRegistered -> toResponse(ErrorCode.EMAIL_ALREADY_REGISTERED)
             RegisterCustomerError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)

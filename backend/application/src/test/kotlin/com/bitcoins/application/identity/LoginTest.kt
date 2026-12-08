@@ -134,6 +134,19 @@ class LoginTest {
     }
 
     @Test
+    fun `email malformado verifica contra o hash ficticio e responde credenciais invalidas`() {
+        assertEquals(Outcome.Failure(LoginError.InvalidCredentials), login(correct.copy(email = "sem-arroba")))
+        assertEquals(listOf(hasher.timingDecoy), hasher.verifiedAgainst)
+    }
+
+    @Test
+    fun `email malformado com o hash indisponivel responde ServiceUnavailable`() {
+        hasher.unavailable = true
+
+        assertEquals(Outcome.Failure(LoginError.ServiceUnavailable), login(correct.copy(email = "sem-arroba")))
+    }
+
+    @Test
     fun `comando e resultado nunca expoem senha ou token no toString`() {
         val result = (login(correct) as Outcome.Success).value
 

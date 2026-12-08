@@ -2,6 +2,7 @@ package com.bitcoins.api.identity
 
 import com.bitcoins.api.error.ErrorResponseMapper
 import com.bitcoins.api.support.ApiDateTime
+import com.bitcoins.api.support.LogContext
 import com.bitcoins.api.support.toJsonBody
 import com.bitcoins.application.identity.Login
 import com.bitcoins.application.identity.LoginCommand
@@ -34,7 +35,7 @@ class AuthController(
     ): ResponseEntity<JsonElement> =
         login(LoginCommand(request.email.orEmpty(), request.password.orEmpty())).fold(
             onSuccess = { result ->
-                MDC.putCloseable(CustomerController.CUSTOMER_ID, result.customerId.toString()).use {
+                MDC.putCloseable(LogContext.CUSTOMER_ID, result.customerId.toString()).use {
                     logger.info("Login bem-sucedido")
                 }
                 ResponseEntity

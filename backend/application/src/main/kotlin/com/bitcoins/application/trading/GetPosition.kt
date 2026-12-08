@@ -5,6 +5,7 @@ import com.bitcoins.application.quotation.GetCurrentQuote
 import com.bitcoins.domain.shared.CustomerId
 import com.bitcoins.domain.shared.Money
 import com.bitcoins.domain.shared.Outcome
+import com.bitcoins.domain.shared.flatMap
 import com.bitcoins.domain.trading.Investment
 import com.bitcoins.domain.trading.InvestmentPosition
 import com.bitcoins.domain.trading.VariationPercent
@@ -36,12 +37,13 @@ class GetPosition(
     private val getCurrentQuote: GetCurrentQuote,
 ) {
     operator fun invoke(customerId: CustomerId): Outcome<Position, GetPositionError> {
-        val open =
-            when (val read = investments.findOpen(customerId)) {
+        val position =
+            when (val read = investments.findOpen(customerId).flatMap(InvestmentPosition::of)) {
                 is Outcome.Success -> read.value
+
+                // Repositório fora do ar, ou investimento não aberto entre os abertos (dado inconsistente).
                 is Outcome.Failure -> return Outcome.Failure(GetPositionError.ServiceUnavailable)
             }
-        val position = InvestmentPosition(open)
         val quote = (getCurrentQuote() as? Outcome.Success)?.value
         val entries =
             if (quote == null) {

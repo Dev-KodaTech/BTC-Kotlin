@@ -4,9 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bitcoins.frontend.data.AccountApi
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.state.BrInput
+import com.bitcoins.frontend.state.FieldErrors
+import com.bitcoins.frontend.state.ScreenInput
 import com.bitcoins.frontend.state.UiMessages
-import com.bitcoins.frontend.state.brDate
+import com.bitcoins.frontend.state.formatDate
+import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.shared.constants.ErrorCode
+import com.bitcoins.shared.contracts.ErrorResponse
 import com.bitcoins.shared.contracts.LedgerEntryResponse
 import com.bitcoins.shared.contracts.MovementType
 import com.bitcoins.shared.contracts.StatementResponse
@@ -17,12 +22,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.time.Instant
 
 /**
  * Movimentação como a tela a mostra, com os valores da API formatados em pt-BR. [btcQuantity],
  * [price] e [priceLabel] são `null` no depósito; [priceLabel] diz se [price] é a cotação usada
- * (compra e resgate) ou o preço original (reinvestimento).
+ * (compra e resgate) ou o preço original (reinvestimento). [originInvestmentId] identifica o
+ * investimento de origem do resgate e do reinvestimento (FR-036); `null` nos demais tipos.
  */
 data class StatementItem(
     val id: String,
@@ -33,6 +38,7 @@ data class StatementItem(
     val btcQuantity: String?,
     val price: String?,
     val priceLabel: String?,
+    val originInvestmentId: String?,
 )
 
 /** Período aplicado ao extrato, em `AAAA-MM-DD`; os dois `null` são os últimos 90 dias. */
@@ -42,7 +48,7 @@ data class StatementPeriodFilter(
 )
 
 /**
- * Estado da tela de extrato. [fromInput] e [toInput] são o texto digitado; [applied] é o período da
+ * Estado da tela de extrato. [fromInput] e [toInput] são o texto digitado em `dd/MM/aaaa`; [applied] é o período da
  * lista exibida, que só muda ao aplicar ou limpar o filtro. Em falha, a última lista lida é mantida
  * e [error] traz a mensagem.
  */
@@ -71,8 +77,8 @@ data class StatementUiState(
 
     val periodDescription: String
         get() {
-            val from = applied.from?.let(::brDate)
-            val to = applied.to?.let(::brDate)
+            val from = applied.from?.let(::formatDate)
+            val to = applied.to?.let(::formatDate)
             return when {
                 from != null && to != null -> "De $from até $to"
                 from != null -> "De $from até hoje"
@@ -84,8 +90,9 @@ data class StatementUiState(
 
 /**
  * Extrato (US7): lista as movimentações do período, da mais recente para a mais antiga, uma página
- * por vez. Sem filtro, a API devolve os últimos 90 dias. As datas são conferidas com
- * `/shared/validation` antes da chamada; a ordem, o período e o total vêm da API.
+ * por vez. Sem filtro, a API devolve os últimos 90 dias. As datas digitadas em `dd/MM/aaaa` são
+ * convertidas e conferidas com `/shared/validation` ([BrInput]) antes da chamada; a ordem, a validade
+ * do período (data inicial não posterior à final) e o total vêm da API.
  */
 class StatementViewModel(
     private val api: AccountApi,
@@ -110,19 +117,21 @@ class StatementViewModel(
         load(current.applied, current.page)
     }
 
-    /** Valida as datas digitadas e, se válidas, mostra a primeira página do novo período. */
+    /** Converte e valida as datas digitadas e, se válidas, pede a primeira página do novo período. */
     fun applyFilter() {
         val current = mutableState.value
-        val from = current.fromInput.trim()
-        val to = current.toInput.trim()
-        val fromError = StatementValidation.validateDate(from)?.message
-        val toError = StatementValidation.validateDate(to)?.message
-        val periodError = ErrorCode.INVALID_PERIOD.message.takeIf { StatementValidation.isInvertedPeriod(from, to) }
-        if (fromError != null || toError != null || periodError != null) {
-            mutableState.value = current.copy(fromError = fromError, toError = toError, error = periodError)
+        val from = BrInput.date(current.fromInput)
+        val to = BrInput.date(current.toInput)
+        if (from is ScreenInput.Valid && to is ScreenInput.Valid) {
+            load(StatementPeriodFilter(from.neutral, to.neutral), page = 0)
             return
         }
-        load(StatementPeriodFilter(from.ifEmpty { null }, to.ifEmpty { null }), page = 0)
+        mutableState.value =
+            current.copy(
+                fromError = (from as? ScreenInput.Invalid)?.message,
+                toError = (to as? ScreenInput.Invalid)?.message,
+                error = null,
+            )
     }
 
     /** Volta aos últimos 90 dias, na primeira página. */
@@ -172,15 +181,7 @@ class StatementViewModel(
             }
 
             is ApiResult.ApiFailure -> {
-                val fields = result.error.fields
-                val fromError = fields.firstOrNull { it.field == FROM }?.message
-                val toError = fields.firstOrNull { it.field == TO }?.message
-                copy(
-                    loading = false,
-                    fromError = fromError ?: this.fromError,
-                    toError = toError ?: this.toError,
-                    error = if (fromError != null || toError != null) null else result.error.message,
-                )
+                copy(loading = false).withApiError(result.error)
             }
 
             ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
@@ -188,24 +189,25 @@ class StatementViewModel(
             }
         }
 
-    private fun LedgerEntryResponse.toItem(): StatementItem =
-        StatementItem(
-            id = id,
-            type = type,
-            typeLabel = labelOf(type),
-            occurredAt = runCatching { BrFormat.dateTime(Instant.parse(occurredAt)) }.getOrDefault(occurredAt),
-            brlAmount = BrFormat.reais(brlAmount),
-            btcQuantity = btcQuantity?.let(BrFormat::bitcoin),
-            price = price?.let(BrFormat::reais),
-            priceLabel = price?.let { if (type == MovementType.REINVESTMENT) "Preço original" else "Cotação usada" },
-        )
+    private fun StatementUiState.withApiError(error: ErrorResponse): StatementUiState =
+        when (error.code) {
+            ErrorCode.VALIDATION_FAILED -> {
+                val fields = FieldErrors.split(error, FROM, TO)
+                copy(
+                    fromError = fields.onScreen[FROM] ?: fromError,
+                    toError = fields.onScreen[TO] ?: toError,
+                    error = fields.offScreenMessage(error),
+                )
+            }
 
-    private fun labelOf(type: MovementType): String =
-        when (type) {
-            MovementType.DEPOSIT -> "Depósito"
-            MovementType.PURCHASE -> "Compra"
-            MovementType.REDEMPTION -> "Resgate"
-            MovementType.REINVESTMENT -> "Reinvestimento"
+            // Data inicial posterior à final: só o domínio decide (FR-039).
+            ErrorCode.INVALID_PERIOD -> {
+                copy(error = error.message)
+            }
+
+            else -> {
+                copy(error = UiMessages.queryFailure(error))
+            }
         }
 
     private companion object {
@@ -213,3 +215,33 @@ class StatementViewModel(
         const val TO = "to"
     }
 }
+
+/** Movimentação da API como a tela a mostra. */
+private fun LedgerEntryResponse.toItem(): StatementItem =
+    StatementItem(
+        id = id,
+        type = type,
+        typeLabel = labelOf(type),
+        occurredAt = formatDateTime(occurredAt),
+        brlAmount = BrFormat.reais(brlAmount),
+        btcQuantity = btcQuantity?.let(BrFormat::bitcoin),
+        price = price?.let(BrFormat::reais),
+        priceLabel = price?.let { if (type == MovementType.REINVESTMENT) "Preço original" else "Cotação usada" },
+        originInvestmentId = originOf(this),
+    )
+
+/** Investimento de origem do resgate e do reinvestimento (FR-036). */
+private fun originOf(entry: LedgerEntryResponse): String? =
+    when (entry.type) {
+        MovementType.REDEMPTION -> entry.investmentId
+        MovementType.REINVESTMENT -> entry.sourceInvestmentId
+        MovementType.DEPOSIT, MovementType.PURCHASE -> null
+    }
+
+private fun labelOf(type: MovementType): String =
+    when (type) {
+        MovementType.DEPOSIT -> "Depósito"
+        MovementType.PURCHASE -> "Compra"
+        MovementType.REDEMPTION -> "Resgate"
+        MovementType.REINVESTMENT -> "Reinvestimento"
+    }

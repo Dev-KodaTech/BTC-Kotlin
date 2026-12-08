@@ -3,6 +3,7 @@ package com.bitcoins.shared.formatting
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Instant
 
 class FormattingTest {
@@ -39,5 +40,13 @@ class FormattingTest {
     @Test
     fun formatsDate() {
         assertEquals("01/02/2026", BrFormat.date(LocalDate(2026, 2, 1)))
+    }
+
+    @Test
+    fun formatsIsoDateText() {
+        assertEquals("07/12/2026", BrFormat.isoDate("2026-12-07"))
+        assertNull(BrFormat.isoDate("2026-02-30"))
+        assertNull(BrFormat.isoDate("07/12/2026"))
+        assertNull(BrFormat.isoDate(""))
     }
 }

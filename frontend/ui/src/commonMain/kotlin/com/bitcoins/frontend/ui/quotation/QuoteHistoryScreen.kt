@@ -37,8 +37,8 @@ import com.bitcoins.frontend.ui.FormColumn
 
 /**
  * Tela de histórico de cotações (US9, cenário 5): os pontos das últimas 24 horas em gráfico de
- * linha e em tabela, cada um com data, hora, preço de compra e preço de venda. Marcas sem coleta
- * interrompem a linha e não aparecem na tabela.
+ * linha e em tabela, cada um com data, hora, preço de compra e preço de venda. Só os pontos coletados
+ * aparecem: cada um é marcado no gráfico e a linha liga os pontos existentes.
  */
 @Composable
 fun QuoteHistoryScreen(
@@ -52,9 +52,6 @@ fun QuoteHistoryScreen(
         Text("Histórico de cotações", style = MaterialTheme.typography.headlineSmall)
         state.error?.let { ErrorNotice(it) }
         state.countDescription?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        state.gapDescription?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         when {
@@ -105,10 +102,8 @@ private fun ChartCard(
                     .semantics { contentDescription = "Gráfico de linha dos preços de compra e de venda" },
         ) {
             drawGrid(gridColor)
-            chart.segments.forEach { segment ->
-                drawSeries(segment, chart, buyColor) { it.buyPrice }
-                drawSeries(segment, chart, sellColor) { it.sellPrice }
-            }
+            drawSeries(chart, buyColor) { it.buyPrice }
+            drawSeries(chart, sellColor) { it.sellPrice }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             LegendEntry("Compra (fonte compra)", buyColor)
@@ -140,24 +135,21 @@ private fun DrawScope.drawGrid(color: Color) {
     }
 }
 
-/** Uma linha por segmento de marcas consecutivas; segmento de um só ponto vira um ponto. */
+/** A linha de um preço pelos pontos coletados, com cada ponto marcado. */
 private fun DrawScope.drawSeries(
-    segment: List<QuoteChartPoint>,
     chart: QuoteChart,
     color: Color,
     price: (QuoteChartPoint) -> Double,
 ) {
-    val positions = segment.map { Offset(x(it.minuteOffset, chart), y(price(it), chart)) }
-    if (positions.size == 1) {
-        drawCircle(color, radius = POINT_RADIUS.dp.toPx(), center = positions.single())
-        return
-    }
+    val positions = chart.points.map { Offset(x(it.minuteOffset, chart), y(price(it), chart)) }
+    if (positions.isEmpty()) return
     val path =
         Path().apply {
             moveTo(positions.first().x, positions.first().y)
             positions.drop(1).forEach { lineTo(it.x, it.y) }
         }
     drawPath(path, color, style = Stroke(width = LINE_WIDTH.dp.toPx()))
+    positions.forEach { drawCircle(color, radius = POINT_RADIUS.dp.toPx(), center = it) }
 }
 
 private fun DrawScope.x(

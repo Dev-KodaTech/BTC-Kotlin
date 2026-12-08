@@ -2,6 +2,7 @@ package com.bitcoins.api.account
 
 import com.bitcoins.api.error.ErrorResponseMapper
 import com.bitcoins.api.support.ApiDateTime
+import com.bitcoins.api.support.LogContext
 import com.bitcoins.api.support.toJsonBody
 import com.bitcoins.api.validation.ValidPage
 import com.bitcoins.api.validation.ValidPageSize
@@ -19,7 +20,6 @@ import com.bitcoins.shared.contracts.LedgerEntryResponse
 import com.bitcoins.shared.contracts.MovementType
 import com.bitcoins.shared.contracts.StatementResponse
 import kotlinx.serialization.json.JsonElement
-import org.slf4j.MDC
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RequestParam
@@ -44,7 +44,7 @@ class StatementController(
         @ValidPage @RequestParam("page", required = false) page: String?,
         @ValidPageSize @RequestParam("size", required = false) size: String?,
     ): ResponseEntity<JsonElement> =
-        MDC.putCloseable(CUSTOMER_ID, customerId.toString()).use {
+        LogContext.withCustomer(customerId) {
             // Formatos já validados: data ISO existente (vazia é ausente) e inteiros no intervalo.
             val query =
                 StatementQuery(
@@ -89,8 +89,4 @@ class StatementController(
             LedgerEntryType.REDEMPTION -> MovementType.REDEMPTION
             LedgerEntryType.REINVESTMENT -> MovementType.REINVESTMENT
         }
-
-    private companion object {
-        const val CUSTOMER_ID = "customerId"
-    }
 }

@@ -48,15 +48,33 @@ class SessionStore(
         mutableState.value = SessionState.Anonymous
     }
 
+    /**
+     * Sessão guardada ao recarregar a página: ativa enquanto o token vale; vencida, volta como
+     * [SessionState.Expired] para o login avisar que a sessão expirou. O que não puder ser lido é
+     * descartado como ausência de sessão.
+     */
     private fun restore(): SessionState {
-        val stored = readStored()?.takeIf { now() < it.expiresAt }
-        if (stored == null) clear()
-        return stored ?: SessionState.Anonymous
+        val stored = readStored()
+        return when {
+            stored == null -> {
+                clear()
+                SessionState.Anonymous
+            }
+
+            now() >= stored.expiresAt -> {
+                clear()
+                SessionState.Expired
+            }
+
+            else -> {
+                stored
+            }
+        }
     }
 
     private fun readStored(): SessionState.Active? {
         val token = storage.read(TOKEN) ?: return null
-        val expiresAt = storage.read(EXPIRES_AT)?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        val expiresAt = storage.read(EXPIRES_AT)?.let(Instant::parseOrNull)
         val customerName = storage.read(CUSTOMER_NAME)
         return if (expiresAt != null && customerName != null) {
             SessionState.Active(token, expiresAt, customerName)

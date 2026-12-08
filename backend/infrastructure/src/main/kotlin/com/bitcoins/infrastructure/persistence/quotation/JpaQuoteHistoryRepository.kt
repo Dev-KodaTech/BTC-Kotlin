@@ -91,8 +91,11 @@ class JpaQuoteHistoryRepository(
             } ?: 0
         }
 
+    /**
+     * Falha com [IllegalStateException] se a linha viola alguma regra: as CHECK do banco a impedem,
+     * então é dado inconsistente; o [guarded] a converte em [DependencyUnavailable].
+     */
     private fun QuoteHistoryPointEntity.toDomain(): QuoteHistoryPoint {
-        // As CHECK do banco garantem marca alinhada e preços válidos: falha aqui é dado inconsistente.
         val mark = (TenMinuteMark.of(markAt) as? Outcome.Success)?.value ?: error("Marca fora de 10 minutos: $markAt")
         val point = QuoteHistoryPoint.of(mark, price(buyPrice), price(sellPrice), quotedAt)
         return (point as? Outcome.Success)?.value ?: error("Ponto inválido na marca $markAt")
@@ -112,6 +115,8 @@ class JpaQuoteHistoryRepository(
         } catch (exception: DataAccessException) {
             failed(action, exception)
         } catch (exception: TransactionException) {
+            failed(action, exception)
+        } catch (exception: IllegalStateException) {
             failed(action, exception)
         }
 

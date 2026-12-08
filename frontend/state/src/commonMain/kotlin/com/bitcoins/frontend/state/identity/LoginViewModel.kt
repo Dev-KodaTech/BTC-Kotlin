@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.IdentityApi
+import com.bitcoins.frontend.state.FieldErrors
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.session.SessionStore
 import com.bitcoins.shared.constants.ErrorCode
@@ -85,7 +86,7 @@ class LoginViewModel(
 
     private fun LoginUiState.startSession(response: LoginResponse): LoginUiState {
         val expiresAt =
-            runCatching { Instant.parse(response.expiresAt) }.getOrNull()
+            Instant.parseOrNull(response.expiresAt)
                 ?: return copy(error = UiMessages.UNEXPECTED_RESPONSE)
         sessionStore.start(response.accessToken, expiresAt, response.customerName)
         return copy(password = "")
@@ -94,26 +95,44 @@ class LoginViewModel(
     private fun LoginUiState.withApiError(error: ErrorResponse): LoginUiState =
         when (error.code) {
             ErrorCode.VALIDATION_FAILED -> {
-                val byField = error.fields.associate { it.field to it.message }
+                val fields = FieldErrors.split(error, EMAIL, PASSWORD)
                 copy(
-                    emailError = byField[EMAIL],
-                    passwordError = byField[PASSWORD],
-                    error = error.message.takeIf { EMAIL !in byField && PASSWORD !in byField },
+                    emailError = fields.onScreen[EMAIL],
+                    passwordError = fields.onScreen[PASSWORD],
+                    error = fields.offScreenMessage(error),
                 )
             }
 
             // Credenciais inválidas e bloqueio são erros desta tela (o 401 aqui não é sessão expirada).
-            ErrorCode.INVALID_CREDENTIALS -> {
+            ErrorCode.INVALID_CREDENTIALS,
+            ErrorCode.LOGIN_TEMPORARILY_BLOCKED,
+            -> {
                 copy(password = "", error = error.message)
             }
 
-            ErrorCode.LOGIN_TEMPORARILY_BLOCKED -> {
-                copy(password = "", error = error.message)
-            }
-
-            // Demais códigos (indisponibilidade, erro interno): mensagem geral da API.
-            else -> {
+            // Indisponibilidade ou erro interno: mensagem geral da API.
+            ErrorCode.SERVICE_UNAVAILABLE,
+            ErrorCode.INTERNAL_ERROR,
+            -> {
                 copy(error = error.message)
+            }
+
+            // Códigos que esta rota não devolve (contracts/errors.md, Erros por operação).
+            ErrorCode.MALFORMED_REQUEST,
+            ErrorCode.INVALID_PERIOD,
+            ErrorCode.UNAUTHENTICATED,
+            ErrorCode.EMAIL_ALREADY_REGISTERED,
+            ErrorCode.INSUFFICIENT_BALANCE,
+            ErrorCode.AMOUNT_BELOW_MINIMUM_FRACTION,
+            ErrorCode.AMOUNT_EXCEEDS_POSITION,
+            ErrorCode.OPERATION_IN_PROGRESS,
+            ErrorCode.IDEMPOTENCY_KEY_REUSED,
+            ErrorCode.QUOTE_UNAVAILABLE,
+            ErrorCode.NOT_FOUND,
+            ErrorCode.METHOD_NOT_ALLOWED,
+            ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+            -> {
+                copy(error = UiMessages.UNEXPECTED_RESPONSE)
             }
         }
 

@@ -24,7 +24,7 @@ class InvestmentPositionEvaluationTest {
     fun `cenario 1 - cotacao acima do preco de compra da variacao +10,00 e valor bruto R$ 550,00`() {
         val investment = open(1, purchasedAt = "2026-01-01T12:00:00Z", quantity = "0.00100000", price = "500000.00")
 
-        val valuation = InvestmentPosition(listOf(investment)).evaluate(quote(buy = "550000.00")).single()
+        val valuation = position(listOf(investment)).evaluate(quote(buy = "550000.00")).single()
 
         assertEquals(investment, valuation.investment)
         assertEquals("10.00", valuation.variationPercent.toPlainString())
@@ -35,7 +35,7 @@ class InvestmentPositionEvaluationTest {
     fun `cenario 2 - cotacao abaixo do preco de compra da variacao -10,00 e valor bruto R$ 450,00`() {
         val investment = open(1, purchasedAt = "2026-01-01T12:00:00Z", quantity = "0.00100000", price = "500000.00")
 
-        val valuation = InvestmentPosition(listOf(investment)).evaluate(quote(buy = "450000.00")).single()
+        val valuation = position(listOf(investment)).evaluate(quote(buy = "450000.00")).single()
 
         assertEquals("-10.00", valuation.variationPercent.toPlainString())
         assertEquals(money("450.00"), valuation.currentGrossValue)
@@ -46,7 +46,7 @@ class InvestmentPositionEvaluationTest {
         val investment = open(1, purchasedAt = "2026-01-01T12:00:00Z", quantity = "0.00100000", price = "500000.00")
 
         val valuation =
-            InvestmentPosition(listOf(investment)).evaluate(quote(buy = "550000.00", sell = "600000.00")).single()
+            position(listOf(investment)).evaluate(quote(buy = "550000.00", sell = "600000.00")).single()
 
         assertEquals("10.00", valuation.variationPercent.toPlainString())
         assertEquals(money("550.00"), valuation.currentGrossValue)
@@ -57,7 +57,7 @@ class InvestmentPositionEvaluationTest {
         // (275000 − 290000) / 290000 × 100 = −5,172413...
         val investment = open(1, purchasedAt = "2026-01-01T12:00:00Z", quantity = "0.00100000", price = "290000.00")
 
-        val valuation = InvestmentPosition(listOf(investment)).evaluate(quote(buy = "275000.00")).single()
+        val valuation = position(listOf(investment)).evaluate(quote(buy = "275000.00")).single()
 
         assertEquals("-5.18", valuation.variationPercent.toPlainString())
     }
@@ -67,7 +67,7 @@ class InvestmentPositionEvaluationTest {
         // (305000 − 290000) / 290000 × 100 = 5,172413...
         val investment = open(1, purchasedAt = "2026-01-01T12:00:00Z", quantity = "0.00100000", price = "290000.00")
 
-        val valuation = InvestmentPosition(listOf(investment)).evaluate(quote(buy = "305000.00")).single()
+        val valuation = position(listOf(investment)).evaluate(quote(buy = "305000.00")).single()
 
         assertEquals("5.17", valuation.variationPercent.toPlainString())
     }
@@ -76,7 +76,7 @@ class InvestmentPositionEvaluationTest {
     fun `sem variacao o percentual e 0,00`() {
         val investment = open(1, purchasedAt = "2026-01-01T12:00:00Z", quantity = "0.00100000", price = "500000.00")
 
-        val valuation = InvestmentPosition(listOf(investment)).evaluate(quote(buy = "500000.00")).single()
+        val valuation = position(listOf(investment)).evaluate(quote(buy = "500000.00")).single()
 
         assertEquals("0.00", valuation.variationPercent.toPlainString())
     }
@@ -86,7 +86,7 @@ class InvestmentPositionEvaluationTest {
         // 0,00030000 × 333.333,33 = 99,999999 → 99,99.
         val investment = open(1, purchasedAt = "2026-01-01T12:00:00Z", quantity = "0.00030000", price = "333333.33")
 
-        val valuation = InvestmentPosition(listOf(investment)).evaluate(quote(buy = "333333.33")).single()
+        val valuation = position(listOf(investment)).evaluate(quote(buy = "333333.33")).single()
 
         assertEquals(money("99.99"), valuation.currentGrossValue)
     }
@@ -99,7 +99,7 @@ class InvestmentPositionEvaluationTest {
             reinvestment(2, purchasedAt = "2026-01-02T12:00:00Z", createdAt = "2026-12-07T17:30:00Z", source = 9)
 
         // Na ordem de criação: o reinvestimento foi gravado por último.
-        val position = InvestmentPosition(listOf(first, third, reinvested))
+        val position = position(listOf(first, third, reinvested))
 
         assertEquals(listOf(first, reinvested, third), position.investments)
         assertEquals(
@@ -113,7 +113,7 @@ class InvestmentPositionEvaluationTest {
         val earlier = open(1, purchasedAt = "2026-01-01T12:00:00Z", quantity = "0.00100000", price = "500000.00")
         val later = open(2, purchasedAt = "2026-01-01T12:00:00Z", quantity = "0.00200000", price = "500000.00")
 
-        assertEquals(listOf(earlier, later), InvestmentPosition(listOf(earlier, later)).investments)
+        assertEquals(listOf(earlier, later), position(listOf(earlier, later)).investments)
     }
 
     @Test
@@ -121,7 +121,7 @@ class InvestmentPositionEvaluationTest {
         val cheap = open(1, purchasedAt = "2026-01-01T12:00:00Z", quantity = "0.00100000", price = "400000.00")
         val expensive = open(2, purchasedAt = "2026-01-02T12:00:00Z", quantity = "0.00200000", price = "600000.00")
 
-        val valuations = InvestmentPosition(listOf(cheap, expensive)).evaluate(quote(buy = "500000.00"))
+        val valuations = position(listOf(cheap, expensive)).evaluate(quote(buy = "500000.00"))
 
         assertEquals(listOf("25.00", "-16.67"), valuations.map { it.variationPercent.toPlainString() })
         assertEquals(listOf(money("500.00"), money("1000.00")), valuations.map { it.currentGrossValue })
@@ -129,8 +129,34 @@ class InvestmentPositionEvaluationTest {
 
     @Test
     fun `posicao vazia nao tem avaliacoes`() {
-        assertEquals(emptyList(), InvestmentPosition(emptyList()).evaluate(quote(buy = "500000.00")))
+        assertEquals(emptyList(), position(emptyList()).evaluate(quote(buy = "500000.00")))
     }
+
+    @Test
+    fun `posicao recusa investimento que nao esta aberto`() {
+        val liquidated =
+            (
+                Investment.restore(
+                    id = InvestmentId(UUID.fromString("00000000-0000-0000-0000-000000000001")),
+                    customerId = customerId,
+                    purchasedAt = Instant.parse("2026-01-01T12:00:00Z"),
+                    investedAmount = money("500.00"),
+                    purchasePrice = (BitcoinPrice.of(BigDecimal("500000.00")) as Outcome.Success).value,
+                    quantity = (BitcoinAmount.of(BigDecimal("0.00100000")) as Outcome.Success).value,
+                    status = InvestmentStatus.LIQUIDATED,
+                    origin = InvestmentOrigin.PURCHASE,
+                    sourceInvestmentId = null,
+                    createdAt = Instant.parse("2026-01-01T12:00:00Z"),
+                    liquidatedAt = Instant.parse("2026-01-02T12:00:00Z"),
+                ) as Outcome.Success
+            ).value
+        val open = open(2, purchasedAt = "2026-01-02T12:00:00Z", quantity = "0.00100000", price = "500000.00")
+
+        assertEquals(Outcome.Failure(InvestmentNotOpen), InvestmentPosition.of(listOf(open, liquidated)))
+    }
+
+    private fun position(investments: List<Investment>): InvestmentPosition =
+        (InvestmentPosition.of(investments) as Outcome.Success).value
 
     private fun open(
         index: Long,

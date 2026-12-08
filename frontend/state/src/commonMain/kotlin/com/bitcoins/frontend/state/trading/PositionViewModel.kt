@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.TradingApi
 import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.shared.contracts.InvestmentResponse
 import com.bitcoins.shared.contracts.PositionResponse
 import com.bitcoins.shared.contracts.QuoteResponse
@@ -14,7 +15,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.time.Instant
 
 /** Sentido da variação, para o selo da tela. */
 enum class VariationTrend {
@@ -97,7 +97,7 @@ class PositionViewModel(
             }
 
             is ApiResult.ApiFailure -> {
-                copy(loading = false, error = result.error.message)
+                copy(loading = false, error = UiMessages.queryFailure(result.error))
             }
 
             ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
@@ -108,7 +108,7 @@ class PositionViewModel(
     private fun InvestmentResponse.toItem(): PositionItem =
         PositionItem(
             id = id,
-            purchasedAt = dateTime(purchasedAt),
+            purchasedAt = formatDateTime(purchasedAt),
             investedAmount = BrFormat.reais(investedAmount),
             purchasePrice = BrFormat.reais(purchasePrice),
             btcQuantity = BrFormat.bitcoin(btcQuantity),
@@ -118,7 +118,11 @@ class PositionViewModel(
         )
 
     private fun QuoteResponse.toValuation(): PositionValuation.Quoted =
-        PositionValuation.Quoted(buyPrice = BrFormat.reais(buyPrice), quotedAt = dateTime(quotedAt), stale = stale)
+        PositionValuation.Quoted(
+            buyPrice = BrFormat.reais(buyPrice),
+            quotedAt = formatDateTime(quotedAt),
+            stale = stale,
+        )
 
     /** `"10.00"` → `"+10,00%"`; `"-10.00"` → `"-10,00%"`; `"0.00"` → `"0,00%"`. */
     private fun signedPercent(value: String): String {
@@ -132,6 +136,4 @@ class PositionViewModel(
             value.any { it in '1'..'9' } -> VariationTrend.GAIN
             else -> VariationTrend.NONE
         }
-
-    private fun dateTime(iso: String): String = runCatching { BrFormat.dateTime(Instant.parse(iso)) }.getOrDefault(iso)
 }

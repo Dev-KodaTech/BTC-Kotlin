@@ -402,6 +402,43 @@ class SellBitcoinTest {
     }
 
     @Test
+    fun `repetir com a fonte fora do ar devolve o resultado gravado sem vender de novo`() {
+        source.enqueue(Outcome.Success(liveQuote))
+        val first = (sell(command(ana, "750.00")) as Outcome.Success).value
+        source.enqueue(Outcome.Failure(QuoteUnavailable))
+
+        val again = sell(command(ana, "750.00", otherOperation))
+
+        assertEquals(Outcome.Success(first.copy(replayed = true)), again)
+        assertEquals(money("850.00"), accounts.accounts.getValue(ana.id).balance)
+        assertEquals(3, ledger.entries.size)
+        assertEquals(1, events.events.size)
+    }
+
+    @Test
+    fun `com a fonte fora do ar, chave de outro pedido e recusada e chave livre vira QuoteUnavailable`() {
+        source.enqueue(Outcome.Success(liveQuote))
+        sell(command(ana, "500.00"))
+
+        source.enqueue(Outcome.Failure(QuoteUnavailable))
+        assertEquals(Outcome.Failure(SaleError.IdempotencyKeyReused), sell(command(ana, "499.99")))
+        source.enqueue(Outcome.Failure(QuoteUnavailable))
+        assertEquals(
+            Outcome.Failure(SaleError.QuoteUnavailable),
+            sell(command(ana, "500.00", key = IdempotencyKey(UUID.randomUUID()))),
+        )
+        assertEquals(money("600.00"), accounts.accounts.getValue(ana.id).balance)
+    }
+
+    @Test
+    fun `com a fonte fora do ar e a chave ilegivel, a resposta e inconclusiva`() {
+        source.enqueue(Outcome.Failure(QuoteUnavailable))
+        keys.unavailable = true
+
+        assertEquals(Outcome.Failure(SaleError.ServiceUnavailable), sell(command(ana, "500.00")))
+    }
+
+    @Test
     fun `a mesma chave com outro valor ou de outra operacao e recusada sem alterar nada`() {
         source.enqueue(Outcome.Success(liveQuote))
         sell(command(ana, "500.00"))

@@ -1,5 +1,6 @@
 package com.bitcoins.api.security
 
+import com.bitcoins.api.support.LogContext
 import jakarta.servlet.FilterChain
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
@@ -29,13 +30,14 @@ class RequestIdFilter : OncePerRequestFilter() {
         try {
             filterChain.doFilter(request, response)
         } finally {
-            MDC.remove(MDC_KEY)
+            // Fim da requisição: remove também o cliente e a operação gravados pelos controllers.
+            LogContext.clear()
         }
     }
 
     companion object {
         const val HEADER = "X-Request-Id"
-        const val MDC_KEY = "requestId"
+        const val MDC_KEY = LogContext.REQUEST_ID
         private const val GENERATED_LENGTH = 16
 
         // Valores fora deste formato são descartados, para não injetar texto arbitrário nos logs.

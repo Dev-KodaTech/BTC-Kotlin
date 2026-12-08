@@ -98,6 +98,18 @@ class LoginViewModelTest {
         }
 
     @Test
+    fun aCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
+        runTest {
+            api.loginResult = apiError(ErrorCode.UNAUTHENTICATED)
+            fill()
+
+            viewModel.submit()
+
+            assertEquals(UiMessages.UNEXPECTED_RESPONSE, viewModel.state.value.error)
+            assertEquals(SessionState.Anonymous, sessionStore.state.value)
+        }
+
+    @Test
     fun validationFailedFromTheApiIsShownByField() =
         runTest {
             api.loginResult = apiError(ErrorCode.VALIDATION_FAILED, "email" to FieldErrorCode.INVALID_EMAIL)

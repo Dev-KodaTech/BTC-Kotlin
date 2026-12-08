@@ -20,10 +20,6 @@ data class InvestmentId(
     val value: UUID,
 ) {
     override fun toString(): String = value.toString()
-
-    companion object {
-        fun random(): InvestmentId = InvestmentId(UUID.randomUUID())
-    }
 }
 
 /** Identificador de uma operação de escrita (depósito, compra, venda), comum a lançamentos e evento. */

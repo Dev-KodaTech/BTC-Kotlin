@@ -12,6 +12,7 @@ import com.bitcoins.application.shared.Clock
 import com.bitcoins.application.shared.IdempotencyStore
 import com.bitcoins.application.shared.IdempotentOperation
 import com.bitcoins.application.shared.TransactionRunner
+import com.bitcoins.domain.shared.PlatformTimeZone
 import com.bitcoins.infrastructure.persistence.account.JpaAccountRepository
 import com.bitcoins.infrastructure.persistence.account.JpaFinancialLedger
 import com.bitcoins.infrastructure.persistence.idempotency.DepositResultCodec
@@ -28,7 +29,7 @@ import org.springframework.scheduling.annotation.Scheduled
 class IdempotencyKeyPurgeJob(
     private val purge: IdempotencyKeyPurge,
 ) {
-    @Scheduled(cron = "0 15 * * * *", zone = "America/Sao_Paulo")
+    @Scheduled(cron = "0 15 * * * *", zone = PlatformTimeZone.ID)
     fun purgeExpired() {
         purge.purgeExpired()
     }

@@ -50,10 +50,18 @@ class CustomerTest {
     }
 
     @Test
-    fun `nome vazio ou acima de 120 caracteres e recusado`() {
-        listOf("", "   ", "a".repeat(Customer.NAME_MAX_LENGTH + 1)).forEach {
-            assertEquals(Outcome.Failure(IdentityError.InvalidName), register(it), "nome: '$it'")
+    fun `nome vazio e recusado como obrigatorio`() {
+        listOf("", "   ").forEach {
+            assertEquals(Outcome.Failure(IdentityError.NameRequired), register(it), "nome: '$it'")
         }
+    }
+
+    @Test
+    fun `nome acima de 120 caracteres e recusado como longo demais`() {
+        assertEquals(
+            Outcome.Failure(IdentityError.NameTooLong),
+            register("a".repeat(Customer.NAME_MAX_LENGTH + 1)),
+        )
     }
 
     @Test

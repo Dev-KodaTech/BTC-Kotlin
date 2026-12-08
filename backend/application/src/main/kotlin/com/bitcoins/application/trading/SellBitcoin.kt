@@ -42,6 +42,7 @@ import com.bitcoins.domain.trading.InvestmentPosition
 import com.bitcoins.domain.trading.Liquidation
 import com.bitcoins.domain.trading.LiquidationError
 import com.bitcoins.domain.trading.Redemption
+import com.bitcoins.domain.trading.Reinvestment
 import java.math.BigDecimal
 import java.time.Instant
 import java.util.UUID
@@ -138,13 +139,36 @@ class SellBitcoin(
             .of(command.amount)
             .mapError<_, _, SaleError> { SaleError.InvalidAmount(it) }
             .flatMap { amount ->
-                quotes
-                    .fetchLive()
-                    .mapError<_, _, SaleError> { SaleError.QuoteUnavailable }
-                    .flatMap { quote ->
-                        transactions.inTransaction(SaleError.ServiceUnavailable) { sell(command, amount, quote) }
+                when (val live = quotes.fetchLive()) {
+                    is Outcome.Success -> {
+                        transactions.inTransaction(SaleError.ServiceUnavailable) { sell(command, amount, live.value) }
                     }
+
+                    is Outcome.Failure -> {
+                        replayWithoutQuote(command, amount)
+                    }
+                }
             }
+
+    /**
+     * Sem cotação a venda não pode ser executada; mas um pedido repetido cuja primeira execução já
+     * foi efetivada devolve o resultado gravado (FR-055), sem depender da fonte. Sem a leitura da
+     * chave, não se sabe se houve primeira execução: a resposta é inconclusiva (`ServiceUnavailable`)
+     * e a tela reenvia a mesma chave.
+     */
+    private fun replayWithoutQuote(
+        command: SaleCommand,
+        amount: OperationAmount,
+    ): Outcome<SaleResult, SaleError> {
+        val request = IdempotentRequest(IdempotentOperation.SALE, amount.money)
+        return keys.find(command.customerId, command.idempotencyKey).orServiceUnavailable().flatMap { prior ->
+            when (val decision = prior.against(request)) {
+                is PriorRequest.Same -> Outcome.Success(decision.result.copy(replayed = true))
+                PriorRequest.Different -> Outcome.Failure(SaleError.IdempotencyKeyReused)
+                PriorRequest.None -> Outcome.Failure(SaleError.QuoteUnavailable)
+            }
+        }
+    }
 
     private fun sell(
         command: SaleCommand,
@@ -179,7 +203,10 @@ class SellBitcoin(
             .findOpen(command.customerId)
             .orServiceUnavailable()
             .flatMap { open ->
-                InvestmentPosition(open)
+                // Investimento não aberto entre os abertos é dado inconsistente, não erro do cliente.
+                InvestmentPosition.of(open).mapError { SaleError.ServiceUnavailable }
+            }.flatMap { position ->
+                position
                     .executeLiquidation(amount, quote, stamp.occurredAt) { InvestmentId(newId()) }
                     .mapError { it.toSaleError() }
             }.flatMap { liquidation ->
@@ -212,7 +239,7 @@ class SellBitcoin(
                 .save(credited)
                 .flatMap { liquidation.liquidated.forEachUntilFailure(investments::liquidate) }
                 // Antes dos lançamentos, que referenciam o reinvestimento por chave estrangeira.
-                .flatMap { liquidation.reinvestment?.let(investments::add) ?: Outcome.Success(Unit) }
+                .flatMap { liquidation.reinvestment?.let { investments.add(it.investment) } ?: Outcome.Success(Unit) }
                 .flatMap { entries.forEachUntilFailure(ledger::append) }
                 .flatMap { events.publish(event) }
                 .flatMap { keys.record(command.customerId, command.idempotencyKey, request, stamp.operationId, result) }
@@ -231,15 +258,9 @@ class SellBitcoin(
                 LedgerEntry.redemption(newId(), stamp, it.redeemedAmount, movement)
             }
         val reinvestment =
-            liquidation.reinvestment?.let { reinvested ->
+            liquidation.reinvestment?.let { (reinvested, source) ->
                 val movement = BitcoinMovement(reinvested.quantity, reinvested.purchasePrice, reinvested.id)
-                LedgerEntry.reinvestment(
-                    newId(),
-                    stamp,
-                    reinvested.investedAmount,
-                    movement,
-                    source = checkNotNull(reinvested.sourceInvestmentId),
-                )
+                LedgerEntry.reinvestment(newId(), stamp, reinvested.investedAmount, movement, source)
             }
         return redemptions + listOfNotNull(reinvestment)
     }
@@ -262,14 +283,14 @@ class SellBitcoin(
             reinvestment = liquidation.reinvestment?.toSaleReinvestment(),
         )
 
-    private fun Investment.toSaleReinvestment(): SaleReinvestment =
+    private fun Reinvestment.toSaleReinvestment(): SaleReinvestment =
         SaleReinvestment(
-            investmentId = id,
-            sourceInvestmentId = checkNotNull(sourceInvestmentId),
-            quantity = quantity,
-            investedAmount = investedAmount,
-            purchasePrice = purchasePrice,
-            purchasedAt = purchasedAt,
+            investmentId = investment.id,
+            sourceInvestmentId = source,
+            quantity = investment.quantity,
+            investedAmount = investment.investedAmount,
+            purchasePrice = investment.purchasePrice,
+            purchasedAt = investment.purchasedAt,
         )
 
     private fun recipientOf(customerId: CustomerId): Outcome<Recipient, SaleError> =

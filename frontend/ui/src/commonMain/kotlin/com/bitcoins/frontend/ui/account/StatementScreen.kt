@@ -81,7 +81,7 @@ private fun PeriodFilter(
     BitcoinsCard(modifier = modifier) {
         Text("Período", style = MaterialTheme.typography.titleMedium)
         Text(
-            "Datas no formato AAAA-MM-DD. Sem datas, mostra os últimos 90 dias.",
+            "Datas no formato DD/MM/AAAA. Sem datas, mostra os últimos 90 dias.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -89,12 +89,14 @@ private fun PeriodFilter(
             value = state.fromInput,
             onValueChange = actions.onFromChange,
             label = "Data inicial",
+            placeholder = "DD/MM/AAAA",
             error = state.fromError,
         )
         TextInputField(
             value = state.toInput,
             onValueChange = actions.onToChange,
             label = "Data final",
+            placeholder = "DD/MM/AAAA",
             error = state.toError,
         )
         PrimaryButton(text = "Filtrar", onClick = actions.onApply, loading = state.loading)
@@ -137,6 +139,7 @@ private fun MovementCard(
         val price = item.price
         val priceLabel = item.priceLabel
         if (price != null && priceLabel != null) ValueRow(priceLabel, price)
+        item.originInvestmentId?.let { ValueRow("Investimento de origem", it) }
     }
 }
 

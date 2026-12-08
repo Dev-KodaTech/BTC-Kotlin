@@ -6,15 +6,19 @@ import com.bitcoins.frontend.data.AccountApi
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.QuotationApi
 import com.bitcoins.frontend.data.TradingApi
+import com.bitcoins.frontend.state.BrInput
+import com.bitcoins.frontend.state.FieldErrors
+import com.bitcoins.frontend.state.ScreenInput
 import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.frontend.state.home.QuoteUiState
+import com.bitcoins.frontend.state.isInconclusive
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
 import com.bitcoins.shared.contracts.ErrorResponse
 import com.bitcoins.shared.contracts.ReinvestmentResponse
 import com.bitcoins.shared.contracts.SaleResponse
 import com.bitcoins.shared.formatting.BrFormat
-import com.bitcoins.shared.validation.AmountValidation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,7 +54,7 @@ data class SaleConfirmation(
 
 /**
  * Estado da tela de venda. [balance] e [quote] são exibidos para referência; [loadError] diz
- * respeito ao saldo. [amount] é o texto digitado, sem conversão.
+ * respeito ao saldo. [amount] é o texto digitado em pt-BR (`1.234,56`), sem conversão.
  */
 data class SaleUiState(
     val balance: String? = null,
@@ -65,9 +69,10 @@ data class SaleUiState(
 
 /**
  * Venda de bitcoin (US6): mostra a cotação atual e o saldo, valida o formato do valor com
- * `/shared/validation`, chama a API e mostra o resultado devolvido por ela: valor efetivamente
- * resgatado, quantidade vendida e reinvestimento. Nada é estimado aqui: a venda usa a cotação ao
- * vivo do momento, que só o backend conhece (plan.md, Sem estimativa).
+ * `/shared/validation` depois de convertê-lo do formato pt-BR ([BrInput]), chama a API e mostra o
+ * resultado devolvido por ela: valor efetivamente resgatado, quantidade vendida e reinvestimento. Nada
+ * é estimado aqui: a venda usa a cotação ao vivo do momento, que só o backend conhece (plan.md, Sem
+ * estimativa).
  *
  * A chave de idempotência segue a mesma regra da compra (FR-055): mantida sem resposta conclusiva
  * (falha de rede, resposta inesperada, operação em andamento); descartada no sucesso, na recusa ou
@@ -100,15 +105,21 @@ class SaleViewModel(
     fun submit() {
         val current = mutableState.value
         if (current.submitting) return
-        val amountError = AmountValidation.validate(current.amount)?.message
-        if (amountError != null) {
-            mutableState.value = current.copy(amountError = amountError, error = null, confirmation = null)
-            return
-        }
+        val amount =
+            when (val input = BrInput.amount(current.amount)) {
+                is ScreenInput.Valid -> {
+                    input.neutral.orEmpty()
+                }
+
+                is ScreenInput.Invalid -> {
+                    mutableState.value = current.copy(amountError = input.message, error = null, confirmation = null)
+                    return
+                }
+            }
         mutableState.value = current.copy(submitting = true, error = null, confirmation = null)
         val key = pendingKey ?: newKey().also { pendingKey = it }
         viewModelScope.launch {
-            val result = tradingApi.sell(AmountRequest(current.amount), key)
+            val result = tradingApi.sell(AmountRequest(amount), key)
             if (!result.isInconclusive()) pendingKey = null
             mutableState.update { it.afterResponse(result) }
         }
@@ -123,7 +134,7 @@ class SaleViewModel(
                 }
 
                 is ApiResult.ApiFailure -> {
-                    current.copy(loadError = result.error.message)
+                    current.copy(loadError = UiMessages.queryFailure(result.error))
                 }
 
                 ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
@@ -160,8 +171,8 @@ class SaleViewModel(
     private fun SaleUiState.withApiError(error: ErrorResponse): SaleUiState =
         when (error.code) {
             ErrorCode.VALIDATION_FAILED -> {
-                val amountField = error.fields.firstOrNull { it.field == AMOUNT }
-                copy(amountError = amountField?.message, error = error.message.takeIf { amountField == null })
+                val fields = FieldErrors.split(error, AMOUNT)
+                copy(amountError = fields.onScreen[AMOUNT], error = fields.offScreenMessage(error))
             }
 
             // A fonte não respondeu a tempo: a cotação exibida também deixa de valer.
@@ -170,9 +181,31 @@ class SaleViewModel(
             }
 
             // Valor acima da posição, abaixo da fração mínima, operação em andamento, chave já usada,
-            // indisponibilidade ou erro interno: a mensagem do contrato, com o valor mantido no campo.
-            else -> {
+            // indisponibilidade ou erro interno: a mensagem do contrato, com o valor mantido no campo. Na
+            // sessão expirada, a navegação leva ao login.
+            ErrorCode.AMOUNT_EXCEEDS_POSITION,
+            ErrorCode.AMOUNT_BELOW_MINIMUM_FRACTION,
+            ErrorCode.OPERATION_IN_PROGRESS,
+            ErrorCode.IDEMPOTENCY_KEY_REUSED,
+            ErrorCode.SERVICE_UNAVAILABLE,
+            ErrorCode.INTERNAL_ERROR,
+            ErrorCode.UNAUTHENTICATED,
+            -> {
                 copy(error = error.message)
+            }
+
+            // Códigos que esta rota não devolve (contracts/errors.md, Erros por operação).
+            ErrorCode.MALFORMED_REQUEST,
+            ErrorCode.INVALID_PERIOD,
+            ErrorCode.INVALID_CREDENTIALS,
+            ErrorCode.LOGIN_TEMPORARILY_BLOCKED,
+            ErrorCode.EMAIL_ALREADY_REGISTERED,
+            ErrorCode.INSUFFICIENT_BALANCE,
+            ErrorCode.NOT_FOUND,
+            ErrorCode.METHOD_NOT_ALLOWED,
+            ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+            -> {
+                copy(error = UiMessages.UNEXPECTED_RESPONSE)
             }
         }
 

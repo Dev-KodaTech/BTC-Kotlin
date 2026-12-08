@@ -117,15 +117,38 @@ class PurchaseBitcoin(
             .of(command.amount)
             .mapError<_, _, PurchaseError> { PurchaseError.InvalidAmount(it) }
             .flatMap { amount ->
-                quotes
-                    .fetchLive()
-                    .mapError<_, _, PurchaseError> { PurchaseError.QuoteUnavailable }
-                    .flatMap { quote ->
+                when (val live = quotes.fetchLive()) {
+                    is Outcome.Success -> {
                         transactions.inTransaction(PurchaseError.ServiceUnavailable) {
-                            purchase(command, amount, quote)
+                            purchase(command, amount, live.value)
                         }
                     }
+
+                    is Outcome.Failure -> {
+                        replayWithoutQuote(command, amount)
+                    }
+                }
             }
+
+    /**
+     * Sem cotação a compra não pode ser executada; mas um pedido repetido cuja primeira execução já
+     * foi efetivada devolve o resultado gravado (FR-055), sem depender da fonte. Sem a leitura da
+     * chave, não se sabe se houve primeira execução: a resposta é inconclusiva (`ServiceUnavailable`)
+     * e a tela reenvia a mesma chave.
+     */
+    private fun replayWithoutQuote(
+        command: PurchaseCommand,
+        amount: OperationAmount,
+    ): Outcome<PurchaseResult, PurchaseError> {
+        val request = IdempotentRequest(IdempotentOperation.PURCHASE, amount.money)
+        return keys.find(command.customerId, command.idempotencyKey).orServiceUnavailable().flatMap { prior ->
+            when (val decision = prior.against(request)) {
+                is PriorRequest.Same -> Outcome.Success(decision.result.copy(replayed = true))
+                PriorRequest.Different -> Outcome.Failure(PurchaseError.IdempotencyKeyReused)
+                PriorRequest.None -> Outcome.Failure(PurchaseError.QuoteUnavailable)
+            }
+        }
+    }
 
     private fun purchase(
         command: PurchaseCommand,

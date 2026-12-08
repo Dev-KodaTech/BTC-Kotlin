@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.IdentityApi
+import com.bitcoins.frontend.state.FieldErrors
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.ErrorResponse
@@ -88,12 +89,12 @@ class RegisterViewModel(
     private fun RegisterUiState.withApiError(error: ErrorResponse): RegisterUiState =
         when (error.code) {
             ErrorCode.VALIDATION_FAILED -> {
-                val byField = error.fields.associate { it.field to it.message }
+                val fields = FieldErrors.split(error, NAME, EMAIL, PASSWORD)
                 copy(
-                    nameError = byField[NAME],
-                    emailError = byField[EMAIL],
-                    passwordError = byField[PASSWORD],
-                    error = error.message.takeIf { byField.keys.none { key -> key in FIELDS } },
+                    nameError = fields.onScreen[NAME],
+                    emailError = fields.onScreen[EMAIL],
+                    passwordError = fields.onScreen[PASSWORD],
+                    error = fields.offScreenMessage(error),
                 )
             }
 
@@ -102,9 +103,30 @@ class RegisterViewModel(
                 copy(emailError = error.message)
             }
 
-            // Demais códigos (corpo ilegível, indisponibilidade, erro interno): mensagem geral da API.
-            else -> {
+            // Corpo ilegível, indisponibilidade ou erro interno: mensagem geral da API.
+            ErrorCode.MALFORMED_REQUEST,
+            ErrorCode.SERVICE_UNAVAILABLE,
+            ErrorCode.INTERNAL_ERROR,
+            -> {
                 copy(error = error.message)
+            }
+
+            // Códigos que esta rota não devolve (contracts/errors.md, Erros por operação).
+            ErrorCode.INVALID_PERIOD,
+            ErrorCode.UNAUTHENTICATED,
+            ErrorCode.INVALID_CREDENTIALS,
+            ErrorCode.LOGIN_TEMPORARILY_BLOCKED,
+            ErrorCode.INSUFFICIENT_BALANCE,
+            ErrorCode.AMOUNT_BELOW_MINIMUM_FRACTION,
+            ErrorCode.AMOUNT_EXCEEDS_POSITION,
+            ErrorCode.OPERATION_IN_PROGRESS,
+            ErrorCode.IDEMPOTENCY_KEY_REUSED,
+            ErrorCode.QUOTE_UNAVAILABLE,
+            ErrorCode.NOT_FOUND,
+            ErrorCode.METHOD_NOT_ALLOWED,
+            ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+            -> {
+                copy(error = UiMessages.UNEXPECTED_RESPONSE)
             }
         }
 
@@ -112,6 +134,5 @@ class RegisterViewModel(
         const val NAME = "name"
         const val EMAIL = "email"
         const val PASSWORD = "password"
-        val FIELDS = setOf(NAME, EMAIL, PASSWORD)
     }
 }

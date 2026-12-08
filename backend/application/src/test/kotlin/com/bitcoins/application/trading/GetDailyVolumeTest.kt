@@ -85,7 +85,7 @@ class GetDailyVolumeTest {
     fun `cenario 4 - sem operacoes no dia, ambos os totais sao zero com 8 casas`() {
         val volume = success(getDailyVolume())
 
-        assertEquals(DailyVolume.empty(TradingDay(today)), volume)
+        assertEquals(DailyVolume(TradingDay(today), BitcoinAmount.ZERO, BitcoinAmount.ZERO), volume)
         assertEquals("0.00000000", volume.bought.toPlainString())
         assertEquals("0.00000000", volume.sold.toPlainString())
     }
@@ -128,7 +128,7 @@ class GetDailyVolumeTest {
             stamp(customerId, at),
             money("250.00"),
             movement(quantity),
-            InvestmentId.random(),
+            InvestmentId(UUID.randomUUID()),
         )
 
     private fun stamp(
@@ -136,7 +136,8 @@ class GetDailyVolumeTest {
         at: Instant,
     ) = OperationStamp(customerId, OperationId.random(), at)
 
-    private fun movement(quantity: String) = BitcoinMovement(btc(quantity), price("500000.00"), InvestmentId.random())
+    private fun movement(quantity: String) =
+        BitcoinMovement(btc(quantity), price("500000.00"), InvestmentId(UUID.randomUUID()))
 
     private fun btc(value: String): BitcoinAmount = (BitcoinAmount.of(BigDecimal(value)) as Outcome.Success).value
 

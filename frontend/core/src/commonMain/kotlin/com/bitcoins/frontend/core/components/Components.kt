@@ -37,8 +37,8 @@ import com.bitcoins.frontend.core.theme.MinTouchTarget
 import com.bitcoins.frontend.core.theme.tabular
 
 /**
- * Campo de valor em reais. O texto é o que o usuário digitou, sem conversão: o formato é
- * validado por `/shared/validation` no ViewModel e o erro chega pronto em [error].
+ * Campo de valor em reais, digitado no formato brasileiro (`1.234,56`). O texto é o que o usuário
+ * digitou, sem conversão: o ViewModel converte e valida, e o erro chega pronto em [error].
  */
 @Composable
 fun AmountField(
@@ -54,8 +54,8 @@ fun AmountField(
         onValueChange = onValueChange,
         label = { Text(label) },
         prefix = { Text("R$ ") },
-        placeholder = { Text("0.00") },
-        supportingText = { Text(error ?: "Use ponto como separador decimal.") },
+        placeholder = { Text("0,00") },
+        supportingText = { Text(error ?: "Use vírgula para os centavos, por exemplo 1.234,56.") },
         isError = error != null,
         enabled = enabled,
         singleLine = true,
@@ -76,6 +76,7 @@ fun TextInputField(
     label: String,
     modifier: Modifier = Modifier,
     error: String? = null,
+    placeholder: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
     enabled: Boolean = true,
 ) {
@@ -83,6 +84,7 @@ fun TextInputField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
+        placeholder = placeholder?.let { { Text(it) } },
         supportingText = error?.let { { Text(it) } },
         isError = error != null,
         enabled = enabled,
@@ -194,14 +196,20 @@ fun ErrorNotice(
     )
 }
 
-/** Aviso de cotação defasada (`stale = true`), com a data e hora da cotação já formatada. */
+/**
+ * Aviso de cotação defasada (`stale = true`, FR-018 e FR-029), com a data e hora da cotação já
+ * formatada: a cotação exibida e os valores calculados com ela podem estar defasados.
+ */
 @Composable
 fun StaleQuoteNotice(
     quotedAt: String,
     modifier: Modifier = Modifier,
 ) {
     Notice(
-        message = "Cotação indisponível na fonte. Exibindo a última cotação conhecida, de $quotedAt.",
+        message =
+            "Atenção: cotação possivelmente defasada. A fonte está indisponível e exibimos a última " +
+                "cotação conhecida, de $quotedAt; a cotação e os valores calculados com ela podem não " +
+                "refletir o preço atual.",
         containerColor = MaterialTheme.colorScheme.secondaryContainer,
         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         modifier = modifier,

@@ -2,6 +2,7 @@ package com.bitcoins.api.account
 
 import com.bitcoins.api.error.ErrorResponseMapper
 import com.bitcoins.api.support.ApiDateTime
+import com.bitcoins.api.support.LogContext
 import com.bitcoins.api.support.toJsonBody
 import com.bitcoins.api.validation.IdempotencyKeyHeader
 import com.bitcoins.application.account.Deposit
@@ -20,7 +21,6 @@ import com.bitcoins.shared.contracts.ErrorResponse
 import jakarta.validation.Valid
 import kotlinx.serialization.json.JsonElement
 import org.slf4j.LoggerFactory
-import org.slf4j.MDC
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
@@ -44,7 +44,7 @@ class AccountController(
 
     @GetMapping(ApiRoutes.BASE + ApiRoutes.ACCOUNT_BALANCE)
     fun balance(customerId: CustomerId): ResponseEntity<JsonElement> =
-        MDC.putCloseable(CUSTOMER_ID, customerId.toString()).use {
+        LogContext.withCustomer(customerId) {
             getBalance(customerId).fold(
                 onSuccess = { balance ->
                     ResponseEntity
@@ -79,8 +79,8 @@ class AccountController(
                 }
             }
         val operationId = OperationId.random()
-        return MDC.putCloseable(CUSTOMER_ID, customerId.toString()).use {
-            MDC.putCloseable(OPERATION_ID, operationId.toString()).use {
+        return LogContext.withCustomer(customerId) {
+            LogContext.withOperation(operationId) {
                 // O formato já foi validado na borda (`/shared/validation`): é um decimal com ponto.
                 val command = DepositCommand(customerId, operationId, key, BigDecimal(request.amount.orEmpty()))
                 deposit(command).fold(
@@ -112,9 +112,4 @@ class AccountController(
             balance = balance.toPlainString(),
             occurredAt = ApiDateTime.format(occurredAt),
         )
-
-    private companion object {
-        const val CUSTOMER_ID = "customerId"
-        const val OPERATION_ID = "operationId"
-    }
 }

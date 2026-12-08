@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.QuotationApi
 import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.shared.contracts.QuoteHistoryPointResponse
 import com.bitcoins.shared.contracts.QuoteHistoryResponse
 import com.bitcoins.shared.formatting.BrFormat
@@ -33,26 +34,26 @@ data class QuoteChartPoint(
 )
 
 /**
- * Gráfico de linha do histórico. Cada segmento reúne pontos de marcas consecutivas; onde a coleta
- * falhou, a linha é interrompida e nada é desenhado no lugar (FR-045).
+ * Gráfico de linha do histórico: os pontos na ordem devolvida pela API, cada um posicionado pela
+ * distância da sua marca à primeira. A linha liga os pontos que existem; nenhum ponto é criado para
+ * uma marca sem coleta (FR-045), e a tabela mostra exatamente os pontos recebidos.
  */
 data class QuoteChart(
-    val segments: List<List<QuoteChartPoint>> = emptyList(),
+    val points: List<QuoteChartPoint> = emptyList(),
     val spanMinutes: Int = 0,
     val minPrice: Double = 0.0,
     val maxPrice: Double = 0.0,
 )
 
 /**
- * Estado da tela de histórico. Em falha, os últimos pontos lidos são mantidos e [error] traz a
- * mensagem. [missingMarks] conta as marcas de 10 minutos sem ponto entre o primeiro e o último.
+ * Estado da tela de histórico. Em falha, inclusive resposta com ponto ilegível, os últimos pontos
+ * lidos são mantidos e [error] traz a mensagem.
  */
 data class QuoteHistoryUiState(
     val loading: Boolean = false,
     val loaded: Boolean = false,
     val items: List<QuoteHistoryItem> = emptyList(),
     val chart: QuoteChart = QuoteChart(),
-    val missingMarks: Int = 0,
     val error: String? = null,
 ) {
     val empty: Boolean get() = loaded && items.isEmpty()
@@ -64,15 +65,6 @@ data class QuoteHistoryUiState(
                 0 -> null
                 1 -> "1 ponto nas últimas 24 horas"
                 else -> "${items.size} pontos nas últimas 24 horas"
-            }
-
-    /** Aviso de lista parcial; `null` quando não falta nenhuma marca no período. */
-    val gapDescription: String?
-        get() =
-            when (missingMarks) {
-                0 -> null
-                1 -> "1 marca sem coleta no período"
-                else -> "$missingMarks marcas sem coleta no período"
             }
 }
 
@@ -103,19 +95,22 @@ class QuoteHistoryViewModel(
         when (result) {
             is ApiResult.Success -> {
                 val points = result.value.points
-                val marks = points.map { Instant.parse(it.markAt) }
-                copy(
-                    loading = false,
-                    loaded = true,
-                    items = points.map { it.toItem() },
-                    chart = chartOf(points, marks),
-                    missingMarks = missingMarks(marks),
-                    error = null,
-                )
+                val chart = chartOf(points)
+                if (chart == null) {
+                    copy(loading = false, error = UiMessages.UNEXPECTED_RESPONSE)
+                } else {
+                    copy(
+                        loading = false,
+                        loaded = true,
+                        items = points.map { it.toItem() },
+                        chart = chart,
+                        error = null,
+                    )
+                }
             }
 
             is ApiResult.ApiFailure -> {
-                copy(loading = false, error = result.error.message)
+                copy(loading = false, error = UiMessages.queryFailure(result.error))
             }
 
             ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
@@ -125,48 +120,42 @@ class QuoteHistoryViewModel(
 
     private fun QuoteHistoryPointResponse.toItem(): QuoteHistoryItem =
         QuoteHistoryItem(
-            markAt = runCatching { BrFormat.dateTime(Instant.parse(markAt)) }.getOrDefault(markAt),
+            markAt = formatDateTime(markAt),
             buyPrice = BrFormat.reais(buyPrice),
             sellPrice = BrFormat.reais(sellPrice),
         )
 
-    private fun chartOf(
-        points: List<QuoteHistoryPointResponse>,
-        marks: List<Instant>,
-    ): QuoteChart {
-        val first = marks.firstOrNull() ?: return QuoteChart()
-        val chartPoints =
-            points.mapIndexed { index, point ->
-                QuoteChartPoint(
-                    minuteOffset = (marks[index] - first).inWholeMinutes.toInt(),
-                    buyPrice = point.buyPrice.toDouble(),
-                    sellPrice = point.sellPrice.toDouble(),
-                )
-            }
-        val segments = mutableListOf<MutableList<QuoteChartPoint>>()
-        chartPoints.forEach { point ->
-            val current = segments.lastOrNull()
-            if (current != null && point.minuteOffset - current.last().minuteOffset == MARK_MINUTES) {
-                current += point
-            } else {
-                segments += mutableListOf(point)
-            }
+    /** Gráfico dos pontos; `null` se algum deles não puder ser lido (marca ou preço fora do formato). */
+    private fun chartOf(points: List<QuoteHistoryPointResponse>): QuoteChart? {
+        val readings = points.map { it.read() }
+        if (readings.any { it == null }) return null
+        val chartPoints = readings.filterNotNull().let { read -> read.map { it.relativeTo(read.first()) } }
+        return if (chartPoints.isEmpty()) {
+            QuoteChart()
+        } else {
+            QuoteChart(
+                points = chartPoints,
+                spanMinutes = chartPoints.last().minuteOffset,
+                minPrice = chartPoints.minOf { minOf(it.buyPrice, it.sellPrice) },
+                maxPrice = chartPoints.maxOf { maxOf(it.buyPrice, it.sellPrice) },
+            )
         }
-        return QuoteChart(
-            segments = segments,
-            spanMinutes = chartPoints.last().minuteOffset,
-            minPrice = chartPoints.minOf { minOf(it.buyPrice, it.sellPrice) },
-            maxPrice = chartPoints.maxOf { maxOf(it.buyPrice, it.sellPrice) },
-        )
     }
 
-    private fun missingMarks(marks: List<Instant>): Int {
-        if (marks.size < 2) return 0
-        val expected = (marks.last() - marks.first()).inWholeMinutes / MARK_MINUTES + 1
-        return (expected - marks.size).toInt().coerceAtLeast(0)
+    private fun QuoteHistoryPointResponse.read(): Reading? {
+        val mark = Instant.parseOrNull(markAt)
+        val buy = buyPrice.toDoubleOrNull()
+        val sell = sellPrice.toDoubleOrNull()
+        return if (mark != null && buy != null && sell != null) Reading(mark, buy, sell) else null
     }
 
-    private companion object {
-        const val MARK_MINUTES = 10
+    /** Ponto lido da API, só para desenhar. */
+    private data class Reading(
+        val markAt: Instant,
+        val buyPrice: Double,
+        val sellPrice: Double,
+    ) {
+        fun relativeTo(first: Reading): QuoteChartPoint =
+            QuoteChartPoint((markAt - first.markAt).inWholeMinutes.toInt(), buyPrice, sellPrice)
     }
 }

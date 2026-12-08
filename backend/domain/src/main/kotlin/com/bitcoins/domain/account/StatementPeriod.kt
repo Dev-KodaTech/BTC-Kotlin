@@ -1,9 +1,9 @@
 package com.bitcoins.domain.account
 
 import com.bitcoins.domain.shared.Outcome
+import com.bitcoins.domain.shared.PlatformTimeZone
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 
 /** A data inicial do extrato é posterior à final (FR-039). */
 data object InvalidPeriod
@@ -18,15 +18,11 @@ data class StatementPeriod private constructor(
     val from: LocalDate?,
     val to: LocalDate,
 ) {
-    val start: Instant? get() = from?.atStartOfDay(ZONE)?.toInstant()
+    val start: Instant? get() = from?.atStartOfDay(PlatformTimeZone.ZONE)?.toInstant()
 
-    val end: Instant get() = to.plusDays(1).atStartOfDay(ZONE).toInstant()
-
-    fun contains(instant: Instant): Boolean = (start?.let { instant >= it } ?: true) && instant < end
+    val end: Instant get() = to.plusDays(1).atStartOfDay(PlatformTimeZone.ZONE).toInstant()
 
     companion object {
-        val ZONE: ZoneId = ZoneId.of("America/Sao_Paulo")
-
         /** Dias civis do extrato sem filtro, hoje incluído. */
         const val DEFAULT_DAYS = 90L
 

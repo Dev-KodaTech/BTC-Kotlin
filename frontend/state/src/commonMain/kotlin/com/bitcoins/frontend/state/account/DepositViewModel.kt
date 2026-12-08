@@ -4,18 +4,22 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bitcoins.frontend.data.AccountApi
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.state.BrInput
+import com.bitcoins.frontend.state.FieldErrors
+import com.bitcoins.frontend.state.ScreenInput
+import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.formatDateTime
+import com.bitcoins.frontend.state.isInconclusive
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
 import com.bitcoins.shared.contracts.DepositResponse
 import com.bitcoins.shared.contracts.ErrorResponse
 import com.bitcoins.shared.formatting.BrFormat
-import com.bitcoins.shared.validation.AmountValidation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.time.Instant
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
@@ -26,7 +30,7 @@ data class DepositConfirmation(
     val occurredAt: String,
 )
 
-/** Estado da tela de depósito. [amount] é o texto digitado, sem conversão. */
+/** Estado da tela de depósito. [amount] é o texto digitado em pt-BR (`1.234,56`), sem conversão. */
 data class DepositUiState(
     val amount: String = "",
     val amountError: String? = null,
@@ -36,7 +40,8 @@ data class DepositUiState(
 )
 
 /**
- * Depósito (US2): valida o formato do valor com `/shared/validation`, chama a API e mostra o valor
+ * Depósito (US2): converte o valor digitado em pt-BR para a representação da API e confere o formato
+ * com `/shared/validation` ([BrInput]), chama a API e mostra o valor
  * depositado e o novo saldo devolvidos por ela. Nenhum cálculo de saldo é feito aqui.
  *
  * Cada intenção de depósito tem uma chave de idempotência (FR-055; plan.md, Frontend). Sem resposta
@@ -62,15 +67,21 @@ class DepositViewModel(
     fun submit() {
         val current = mutableState.value
         if (current.submitting) return
-        val amountError = AmountValidation.validate(current.amount)?.message
-        if (amountError != null) {
-            mutableState.value = current.copy(amountError = amountError, error = null, confirmation = null)
-            return
-        }
+        val amount =
+            when (val input = BrInput.amount(current.amount)) {
+                is ScreenInput.Valid -> {
+                    input.neutral.orEmpty()
+                }
+
+                is ScreenInput.Invalid -> {
+                    mutableState.value = current.copy(amountError = input.message, error = null, confirmation = null)
+                    return
+                }
+            }
         mutableState.value = current.copy(submitting = true, error = null, confirmation = null)
         val key = pendingKey ?: newKey().also { pendingKey = it }
         viewModelScope.launch {
-            val result = api.deposit(AmountRequest(current.amount), key)
+            val result = api.deposit(AmountRequest(amount), key)
             if (!result.isInconclusive()) pendingKey = null
             mutableState.update { it.afterResponse(result) }
         }
@@ -97,32 +108,45 @@ class DepositViewModel(
     private fun DepositUiState.withApiError(error: ErrorResponse): DepositUiState =
         when (error.code) {
             ErrorCode.VALIDATION_FAILED -> {
-                val amountField = error.fields.firstOrNull { it.field == AMOUNT }
-                copy(amountError = amountField?.message, error = error.message.takeIf { amountField == null })
+                val fields = FieldErrors.split(error, AMOUNT)
+                copy(amountError = fields.onScreen[AMOUNT], error = fields.offScreenMessage(error))
             }
 
-            // Outra operação em andamento: o valor fica no campo para tentar de novo.
-            ErrorCode.OPERATION_IN_PROGRESS -> {
+            // Outra operação em andamento, chave já usada, indisponibilidade ou erro interno: a mensagem
+            // do contrato, com o valor mantido no campo. Na sessão expirada, a navegação leva ao login.
+            ErrorCode.OPERATION_IN_PROGRESS,
+            ErrorCode.IDEMPOTENCY_KEY_REUSED,
+            ErrorCode.SERVICE_UNAVAILABLE,
+            ErrorCode.INTERNAL_ERROR,
+            ErrorCode.UNAUTHENTICATED,
+            -> {
                 copy(error = error.message)
             }
 
-            // Sessão expirada (tratada pela navegação), indisponibilidade ou erro interno.
-            else -> {
-                copy(error = error.message)
+            // Códigos que esta rota não devolve (contracts/errors.md, Erros por operação).
+
+            ErrorCode.MALFORMED_REQUEST,
+            ErrorCode.INVALID_PERIOD,
+            ErrorCode.INVALID_CREDENTIALS,
+            ErrorCode.LOGIN_TEMPORARILY_BLOCKED,
+            ErrorCode.EMAIL_ALREADY_REGISTERED,
+            ErrorCode.INSUFFICIENT_BALANCE,
+            ErrorCode.AMOUNT_BELOW_MINIMUM_FRACTION,
+            ErrorCode.AMOUNT_EXCEEDS_POSITION,
+            ErrorCode.QUOTE_UNAVAILABLE,
+            ErrorCode.NOT_FOUND,
+            ErrorCode.METHOD_NOT_ALLOWED,
+            ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+            -> {
+                copy(error = UiMessages.UNEXPECTED_RESPONSE)
             }
         }
-
-    /** O depósito pode ter sido gravado ou ainda estar em andamento: repetir exige a mesma chave. */
-    private fun ApiResult<DepositResponse>.isInconclusive(): Boolean =
-        this == ApiResult.NetworkFailure ||
-            this is ApiResult.UnexpectedResponse ||
-            (this is ApiResult.ApiFailure && error.code == ErrorCode.OPERATION_IN_PROGRESS)
 
     private fun DepositResponse.toConfirmation(): DepositConfirmation =
         DepositConfirmation(
             amount = BrFormat.reais(amount),
             balance = BrFormat.reais(balance),
-            occurredAt = runCatching { BrFormat.dateTime(Instant.parse(occurredAt)) }.getOrDefault(occurredAt),
+            occurredAt = formatDateTime(occurredAt),
         )
 
     companion object {

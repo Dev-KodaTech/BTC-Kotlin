@@ -18,6 +18,7 @@ import org.apache.kafka.common.serialization.StringDeserializer
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.kafka.core.KafkaTemplate
+import org.springframework.kafka.support.SendResult
 import org.springframework.orm.jpa.SharedEntityManagerCreator
 import org.springframework.transaction.PlatformTransactionManager
 import org.springframework.transaction.support.TransactionTemplate
@@ -28,12 +29,14 @@ import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.UUID
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import org.springframework.kafka.KafkaException as SpringKafkaException
 
 class OutboxRelayTest : InfrastructureTestBase() {
     @Autowired
@@ -100,24 +103,55 @@ class OutboxRelayTest : InfrastructureTestBase() {
     }
 
     @Test
-    fun `com outra replica publicando, esta nao publica nada e os eventos seguem pendentes`() {
-        val event = event()
-        transactions.executeWithoutResult { publisher.publish(event) }
+    fun `eventos travados por outra replica sao pulados e seguem pendentes`() {
+        val lockedByOther = event()
+        val free = event()
+        transactions.executeWithoutResult { listOf(lockedByOther, free).forEach { publisher.publish(it) } }
 
         val published =
             transactions.execute {
-                jdbc.queryForObject(
-                    "SELECT pg_advisory_xact_lock(?) IS NOT NULL",
-                    Boolean::class.java,
-                    OutboxRelay.PUBLISHER_LOCK_KEY,
-                )
+                jdbc.queryForList("SELECT id FROM outbox_event WHERE id = ? FOR UPDATE", lockedByOther.eventId)
                 // O relay roda em outra conexão, como numa segunda réplica.
                 Executors.newSingleThreadExecutor().use { it.submit<Int> { relay.publishPending() }.get() }
             }
 
-        assertEquals(0, published)
-        assertNull(publishedAt(event.eventId))
+        assertEquals(1, published)
+        assertNull(publishedAt(lockedByOther.eventId))
+        assertNotNull(publishedAt(free.eventId))
         assertEquals(1, relay.publishPending())
+    }
+
+    @Test
+    fun `falha do Kafka no envio nao escapa e mantem marcados os eventos ja confirmados no lote`() {
+        val events = List(3) { event() }
+        transactions.executeWithoutResult { events.forEach { publisher.publish(it) } }
+        val failingOnSecondSend = FailingKafkaTemplate(kafkaTemplate, failOnCall = 2)
+
+        val published = OutboxRelay(jdbc, transactions, failingOnSecondSend, clock, topic).publishPending()
+
+        assertEquals(1, published)
+        assertEquals(Timestamp.from(now), publishedAt(events[0].eventId))
+        assertNull(publishedAt(events[1].eventId))
+        assertNull(publishedAt(events[2].eventId))
+        assertEquals(2, relay.publishPending())
+    }
+
+    /** Simula o `KafkaTemplate` lançando a exceção do Spring Kafka, como em falha de metadados do produtor. */
+    private class FailingKafkaTemplate(
+        delegate: KafkaTemplate<String, String>,
+        private val failOnCall: Int,
+    ) : KafkaTemplate<String, String>(delegate.producerFactory) {
+        private var calls = 0
+
+        override fun send(
+            topic: String,
+            key: String,
+            data: String?,
+        ): CompletableFuture<SendResult<String, String>> {
+            calls += 1
+            if (calls == failOnCall) throw SpringKafkaException("Send failed")
+            return super.send(topic, key, data)
+        }
     }
 
     @Test

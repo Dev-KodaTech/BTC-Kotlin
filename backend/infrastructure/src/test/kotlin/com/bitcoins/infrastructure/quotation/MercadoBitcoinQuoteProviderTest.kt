@@ -164,6 +164,13 @@ class MercadoBitcoinQuoteProviderTest {
     }
 
     @Test
+    fun `buy maior que sell nos valores crus vira indisponivel mesmo que o corte os iguale`() {
+        enqueueJson(ticker(buy = "100.00900000", sell = "100.00100000"))
+
+        assertEquals(Outcome.Failure(QuoteSourceFailure.Unavailable), provider().fetch())
+    }
+
+    @Test
     fun `par diferente de BTC-BRL vira indisponivel`() {
         enqueueJson(ticker(pair = "ETH-BRL"))
 

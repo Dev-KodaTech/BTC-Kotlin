@@ -21,7 +21,9 @@ data class RegisterCustomerCommand(
 }
 
 sealed interface RegisterCustomerError {
-    data object InvalidName : RegisterCustomerError
+    data object NameRequired : RegisterCustomerError
+
+    data object NameTooLong : RegisterCustomerError
 
     data object InvalidEmail : RegisterCustomerError
 
@@ -68,7 +70,8 @@ class RegisterCustomer(
 
     private fun IdentityError.toRegisterError(): RegisterCustomerError =
         when (this) {
-            IdentityError.InvalidName -> RegisterCustomerError.InvalidName
+            IdentityError.NameRequired -> RegisterCustomerError.NameRequired
+            IdentityError.NameTooLong -> RegisterCustomerError.NameTooLong
             IdentityError.InvalidEmail -> RegisterCustomerError.InvalidEmail
         }
 

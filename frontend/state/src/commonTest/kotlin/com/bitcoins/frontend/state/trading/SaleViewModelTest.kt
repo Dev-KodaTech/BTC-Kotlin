@@ -1,6 +1,7 @@
 package com.bitcoins.frontend.state.trading
 
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.FakeAccountApi
 import com.bitcoins.frontend.state.home.FakeQuotationApi
@@ -78,7 +79,7 @@ class SaleViewModelTest {
         runTest {
             viewModel.refresh()
 
-            viewModel.onAmountChange("500.00")
+            viewModel.onAmountChange("500,00")
 
             assertNull(viewModel.state.value.confirmation)
             assertEquals(emptyList(), trading.saleRequests)
@@ -88,7 +89,7 @@ class SaleViewModelTest {
     fun successShowsTheRedeemedAmountAndTheReinvestmentFromTheApi() =
         runTest {
             viewModel.refresh()
-            viewModel.onAmountChange("750.00")
+            viewModel.onAmountChange("750,00")
 
             viewModel.submit()
 
@@ -131,7 +132,7 @@ class SaleViewModelTest {
                         reinvestment = null,
                     ),
                 )
-            viewModel.onAmountChange("500.00")
+            viewModel.onAmountChange("500,00")
 
             viewModel.submit()
 
@@ -146,17 +147,17 @@ class SaleViewModelTest {
         runTest {
             val cases =
                 mapOf(
-                    "" to FieldErrorCode.REQUIRED,
-                    "10,50" to FieldErrorCode.INVALID_AMOUNT_FORMAT,
-                    "0" to FieldErrorCode.AMOUNT_NOT_POSITIVE,
-                    "-1" to FieldErrorCode.AMOUNT_NOT_POSITIVE,
-                    "10.001" to FieldErrorCode.AMOUNT_TOO_MANY_DECIMALS,
-                    "10000000.01" to FieldErrorCode.AMOUNT_ABOVE_LIMIT,
+                    "" to FieldErrorCode.REQUIRED.message,
+                    "10.50" to BrInput.INVALID_AMOUNT_FORMAT,
+                    "0" to FieldErrorCode.AMOUNT_NOT_POSITIVE.message,
+                    "-1" to FieldErrorCode.AMOUNT_NOT_POSITIVE.message,
+                    "10,001" to FieldErrorCode.AMOUNT_TOO_MANY_DECIMALS.message,
+                    "10.000.000,01" to FieldErrorCode.AMOUNT_ABOVE_LIMIT.message,
                 )
-            cases.forEach { (amount, code) ->
+            cases.forEach { (amount, message) ->
                 viewModel.onAmountChange(amount)
                 viewModel.submit()
-                assertEquals(code.message, viewModel.state.value.amountError, "valor: $amount")
+                assertEquals(message, viewModel.state.value.amountError, "valor: $amount")
             }
             assertEquals(emptyList(), trading.saleRequests)
         }
@@ -210,6 +211,32 @@ class SaleViewModelTest {
             viewModel.submit()
 
             assertEquals(QuoteUiState.Unavailable(ErrorCode.QUOTE_UNAVAILABLE.message), viewModel.state.value.quote)
+        }
+
+    @Test
+    fun validationFailedOnTheIdempotencyKeyShowsTheFieldMessage() =
+        runTest {
+            trading.saleResult = apiError(ErrorCode.VALIDATION_FAILED, "Idempotency-Key" to FieldErrorCode.REQUIRED)
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+
+            assertNull(viewModel.state.value.amountError)
+            assertEquals(
+                "${ErrorCode.VALIDATION_FAILED.message} Idempotency-Key: ${FieldErrorCode.REQUIRED.message}",
+                viewModel.state.value.error,
+            )
+        }
+
+    @Test
+    fun aCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
+        runTest {
+            trading.saleResult = apiError(ErrorCode.INSUFFICIENT_BALANCE)
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+
+            assertEquals(UiMessages.UNEXPECTED_RESPONSE, viewModel.state.value.error)
         }
 
     @Test

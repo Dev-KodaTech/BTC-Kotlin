@@ -169,6 +169,16 @@ class PositionViewModelTest {
         }
 
     @Test
+    fun aCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
+        runTest {
+            trading.positionResult = apiError(ErrorCode.OPERATION_IN_PROGRESS)
+
+            viewModel.refresh()
+
+            assertEquals(UiMessages.UNEXPECTED_RESPONSE, viewModel.state.value.error)
+        }
+
+    @Test
     fun transportFailureKeepsTheLastPositionRead() =
         runTest {
             viewModel.refresh()

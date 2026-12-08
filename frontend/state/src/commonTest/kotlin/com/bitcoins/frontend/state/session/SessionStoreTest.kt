@@ -65,11 +65,17 @@ class SessionStoreTest {
     }
 
     @Test
-    fun storedSessionAlreadyExpiredIsNotRestored() {
+    fun storedSessionAlreadyExpiredIsRestoredAsExpired() {
+        // Recarregar a página depois da expiração leva ao login com "Sua sessão expirou" (spec.md,
+        // Edge Cases: token expirado no meio de uma sessão), e o token vencido não é mais usado.
         store().start("jwt", expiresAt, "Ana")
         now = expiresAt
 
-        assertEquals(SessionState.Anonymous, store().state.value)
+        val restored = store()
+
+        assertEquals(SessionState.Expired, restored.state.value)
+        assertNull(restored.currentToken())
+        assertEquals(emptyMap(), storage.values)
     }
 
     @Test
