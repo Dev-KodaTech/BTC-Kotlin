@@ -1,60 +1,60 @@
 package com.bitcoins.frontend.ui.quotation
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.bitcoins.frontend.core.components.BitcoinsCard
 import com.bitcoins.frontend.core.components.ErrorNotice
 import com.bitcoins.frontend.core.components.LoadingState
+import com.bitcoins.frontend.core.theme.BitcoinsAccents
 import com.bitcoins.frontend.core.theme.tabular
 import com.bitcoins.frontend.state.quotation.QuoteChart
-import com.bitcoins.frontend.state.quotation.QuoteChartPoint
 import com.bitcoins.frontend.state.quotation.QuoteHistoryItem
+import com.bitcoins.frontend.state.quotation.QuoteHistoryUiState
 import com.bitcoins.frontend.state.quotation.QuoteHistoryViewModel
-import com.bitcoins.frontend.ui.FormColumn
+import com.bitcoins.frontend.ui.LabeledValue
+import com.bitcoins.frontend.ui.PageLayout
+import com.bitcoins.frontend.ui.TableCell
 
 /**
  * Tela de histórico de cotações (US9, cenário 5): os pontos das últimas 24 horas em gráfico de
- * pontos e em tabela, cada um com data, hora, preço de compra e preço de venda. Só os pontos
- * coletados aparecem, cada um na sua posição no tempo. Os pontos não são ligados por linha: uma
- * linha entre pontos separados por uma coleta ausente sugeriria um valor numa marca que não foi
- * coletada (US9/AC3, FR-045), e a API devolve só os pontos coletados, sem a sequência de marcas que
- * permitiria segmentá-la sem refazer na tela a regra de coleta.
+ * pontos e em tabela, cada um com data, hora, preço de compra e preço de venda, e ao lado do gráfico
+ * a cotação mais recente. Só os pontos coletados aparecem, cada um na sua posição no tempo. Os pontos
+ * não são ligados por linha: uma linha entre pontos separados por uma coleta ausente sugeriria um
+ * valor numa marca que não foi coletada (US9/AC3, FR-045), e a API devolve só os pontos coletados,
+ * sem a sequência de marcas que permitiria segmentá-la sem refazer na tela a regra de coleta.
  */
 @Composable
 fun QuoteHistoryScreen(
     viewModel: QuoteHistoryViewModel,
-    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
     LaunchedEffect(viewModel) { viewModel.refresh() }
-    FormColumn(modifier) {
-        Text("Histórico de cotações", style = MaterialTheme.typography.headlineSmall)
+    QuoteHistoryContent(state = state, modifier = modifier)
+}
+
+@Composable
+private fun QuoteHistoryContent(
+    state: QuoteHistoryUiState,
+    modifier: Modifier = Modifier,
+) {
+    PageLayout(title = "Histórico de cotações", modifier = modifier, subtitle = state.countDescription) { wide ->
         state.error?.let { ErrorNotice(it) }
-        state.countDescription?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
         when {
             state.loading && !state.loaded -> {
                 LoadingState()
@@ -65,11 +65,19 @@ fun QuoteHistoryScreen(
             }
 
             state.items.isNotEmpty() -> {
-                ChartCard(state.chart)
+                val latest = state.items.last()
+                if (wide) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Top) {
+                        ChartCard(state = state, modifier = Modifier.weight(1f))
+                        LatestQuoteCard(item = latest, modifier = Modifier.width(LATEST_CARD_WIDTH.dp))
+                    }
+                } else {
+                    LatestQuoteCard(item = latest)
+                    ChartCard(state = state)
+                }
                 PointsTable(state.items)
             }
         }
-        TextButton(onClick = onBack) { Text("Voltar ao início") }
     }
 }
 
@@ -84,85 +92,49 @@ private fun EmptyHistory(modifier: Modifier = Modifier) {
     }
 }
 
-/** Gráfico de pontos dos dois preços ao longo das 24 horas, com legenda. */
+/** Cartão com o gráfico de pontos dos dois preços ao longo das 24 horas, com os extremos rotulados. */
 @Composable
 private fun ChartCard(
-    chart: QuoteChart,
+    state: QuoteHistoryUiState,
     modifier: Modifier = Modifier,
 ) {
-    val buyColor = MaterialTheme.colorScheme.primary
-    val sellColor = SELL_COLOR
-    val gridColor = MaterialTheme.colorScheme.outlineVariant
+    val chart: QuoteChart = state.chart
     BitcoinsCard(modifier = modifier) {
         Text("Variação nas últimas 24 horas", style = MaterialTheme.typography.titleMedium)
-        Canvas(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(CHART_HEIGHT.dp)
-                    .semantics { contentDescription = "Gráfico de pontos dos preços de compra e de venda coletados" },
-        ) {
-            drawGrid(gridColor)
-            drawSeries(chart, buyColor) { it.buyPrice }
-            drawSeries(chart, sellColor) { it.sellPrice }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            LegendEntry("Compra (fonte compra)", buyColor)
-            LegendEntry("Venda (fonte vende)", sellColor)
-        }
-    }
-}
-
-@Composable
-private fun LegendEntry(
-    label: String,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Canvas(modifier = Modifier.size(LEGEND_SWATCH.dp)) { drawCircle(color) }
-        Text(label, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-private fun DrawScope.drawGrid(color: Color) {
-    repeat(GRID_LINES + 1) { index ->
-        val y = size.height * index / GRID_LINES
-        drawLine(color, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-    }
-}
-
-/** Os pontos coletados de um preço, sem linha entre eles (nenhum valor sugerido entre coletas). */
-private fun DrawScope.drawSeries(
-    chart: QuoteChart,
-    color: Color,
-    price: (QuoteChartPoint) -> Double,
-) {
-    chart.points.forEach {
-        drawCircle(
-            color,
-            radius = POINT_RADIUS.dp.toPx(),
-            center = Offset(x(it.minuteOffset, chart), y(price(it), chart)),
+        QuoteDotChart(
+            chart = chart,
+            height = CHART_HEIGHT.dp,
+            timeRange = QuoteChartTimeRange(start = state.items.first().markAt, end = state.items.last().markAt),
         )
     }
 }
 
-private fun DrawScope.x(
-    minuteOffset: Int,
-    chart: QuoteChart,
-): Float = if (chart.spanMinutes == 0) size.width / 2 else size.width * minuteOffset / chart.spanMinutes
+/** O ponto mais recente do período, em destaque: os dois preços e a marca da coleta. */
+@Composable
+private fun LatestQuoteCard(
+    item: QuoteHistoryItem,
+    modifier: Modifier = Modifier,
+) {
+    BitcoinsCard(modifier = modifier, highlighted = true) {
+        Text("Cotação mais recente", style = MaterialTheme.typography.labelLarge)
+        Column(modifier = Modifier.padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LatestPrice(label = "Compra", price = item.buyPrice)
+            LatestPrice(label = "Venda", price = item.sellPrice)
+        }
+        Text("Coletada em ${item.markAt}", style = MaterialTheme.typography.bodySmall.tabular())
+    }
+}
 
-private fun DrawScope.y(
-    price: Double,
-    chart: QuoteChart,
-): Float {
-    val range = chart.maxPrice - chart.minPrice
-    if (range == 0.0) return size.height / 2
-    return (size.height * (1 - (price - chart.minPrice) / range)).toFloat()
+@Composable
+private fun LatestPrice(
+    label: String,
+    price: String,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(label, style = MaterialTheme.typography.bodySmall)
+        Text(price, style = MaterialTheme.typography.headlineSmall.tabular())
+    }
 }
 
 /** Tabela dos pontos, em ordem cronológica: data e hora, preço de compra e preço de venda. */
@@ -172,34 +144,40 @@ private fun PointsTable(
     modifier: Modifier = Modifier,
 ) {
     BitcoinsCard(modifier = modifier) {
-        TableRow("Data e hora", "Compra", "Venda", header = true)
+        Text("Pontos coletados", style = MaterialTheme.typography.titleMedium)
+        PointRow(markAt = "Data e hora", buyPrice = "Compra", sellPrice = "Venda", header = true)
         items.forEach { item ->
-            HorizontalDivider()
-            TableRow(item.markAt, item.buyPrice, item.sellPrice)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            PointRow(markAt = item.markAt, buyPrice = item.buyPrice, sellPrice = item.sellPrice)
         }
     }
 }
 
 @Composable
-private fun TableRow(
+private fun PointRow(
     markAt: String,
     buyPrice: String,
     sellPrice: String,
     modifier: Modifier = Modifier,
     header: Boolean = false,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val style = if (header) MaterialTheme.typography.labelLarge else MaterialTheme.typography.bodyMedium.tabular()
-    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.weight(1f)) { Text(markAt, style = style) }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Text(buyPrice, style = style) }
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { Text(sellPrice, style = style) }
+    Row(
+        modifier = modifier.fillMaxWidth().heightIn(min = ROW_MIN_HEIGHT.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TableCell(markAt, weight = 1f, style = style, alignEnd = false, color = scheme.onSurfaceVariant)
+        TableCell(buyPrice, weight = 1f, style = style, color = if (header) scheme.primary else scheme.onSurface)
+        TableCell(
+            sellPrice,
+            weight = 1f,
+            style = style,
+            color = if (header) BitcoinsAccents.sell else scheme.onSurface,
+        )
     }
 }
 
-private const val CHART_HEIGHT = 200
-private const val GRID_LINES = 4
-private const val POINT_RADIUS = 4
-private const val LEGEND_SWATCH = 10
-
-/** Cor da série de venda, distinta da primária (compra) e legível sobre a superfície do cartão. */
-private val SELL_COLOR = Color(0xFFB4561F)
+private const val CHART_HEIGHT = 260
+private const val LATEST_CARD_WIDTH = 280
+private const val ROW_MIN_HEIGHT = 36

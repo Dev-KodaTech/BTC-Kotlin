@@ -1,17 +1,10 @@
 package com.bitcoins.frontend.app
 
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.ExperimentalBrowserHistoryApi
 import androidx.navigation.NavDestination
@@ -21,6 +14,7 @@ import androidx.navigation.NavHostController
 import androidx.navigation.bindToBrowserNavigation
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.bitcoins.frontend.core.resources.Res
@@ -46,11 +40,14 @@ import com.bitcoins.frontend.state.trading.PurchaseViewModel
 import com.bitcoins.frontend.state.trading.SaleViewModel
 import com.bitcoins.frontend.ui.account.DepositScreen
 import com.bitcoins.frontend.ui.account.StatementScreen
+import com.bitcoins.frontend.ui.home.DashboardViewModels
 import com.bitcoins.frontend.ui.home.HomeActions
 import com.bitcoins.frontend.ui.home.HomeScreen
 import com.bitcoins.frontend.ui.identity.LoginScreen
 import com.bitcoins.frontend.ui.identity.RegisterScreen
 import com.bitcoins.frontend.ui.quotation.QuoteHistoryScreen
+import com.bitcoins.frontend.ui.shell.AppShell
+import com.bitcoins.frontend.ui.shell.ShellNavigation
 import com.bitcoins.frontend.ui.trading.PositionScreen
 import com.bitcoins.frontend.ui.trading.PurchaseScreen
 import com.bitcoins.frontend.ui.trading.SaleScreen
@@ -114,7 +111,7 @@ fun App(dependencies: AppDependencies) {
     }
 }
 
-@OptIn(ExperimentalBrowserHistoryApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalBrowserHistoryApi::class)
 @Composable
 private fun AppNavigation(dependencies: AppDependencies) {
     val sessionStore = dependencies.sessionStore
@@ -128,23 +125,21 @@ private fun AppNavigation(dependencies: AppDependencies) {
     FollowSession(session, navController)
     ExpireAtLocalDeadline(session, sessionStore)
 
-    Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text("Bitcoins") },
-                actions = {
-                    if (session is SessionState.Active) {
-                        TextButton(onClick = sessionStore::logout) { Text("Sair") }
-                    }
-                },
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val destination = backStackEntry?.destination
+    // O menu só aparece na área logada; no instante entre o login e a navegação, ainda não.
+    val navigation =
+        (session as? SessionState.Active)?.takeIf { !destination.isAnonymousArea() }?.let { active ->
+            ShellNavigation(
+                current = destination.shellDestination(),
+                customerName = active.customerName,
+                onNavigate = navController::openFromMenu,
+                onLogout = sessionStore::logout,
             )
-        },
-    ) { padding ->
-        NavHost(
-            navController = navController,
-            startDestination = startDestination,
-            modifier = Modifier.padding(padding),
-        ) {
+        }
+
+    AppShell(navigation = navigation) {
+        NavHost(navController = navController, startDestination = startDestination) {
             composable<LoginRoute> { entry ->
                 LoginScreen(
                     viewModel = viewModel { LoginViewModel(dependencies.identityApi, sessionStore) },
@@ -165,8 +160,15 @@ private fun AppNavigation(dependencies: AppDependencies) {
     }
 }
 
-/** Tela inicial: saldo, cotação e volume do dia. */
-private fun AppDependencies.homeViewModel(): HomeViewModel = HomeViewModel(accountApi, quotationApi, tradingApi)
+/** ViewModels do dashboard: saldo, cotação e volume; posição; extrato; histórico de cotações. */
+@Composable
+private fun AppDependencies.dashboardViewModels(): DashboardViewModels =
+    DashboardViewModels(
+        home = viewModel { HomeViewModel(accountApi, quotationApi, tradingApi) },
+        position = viewModel { PositionViewModel(tradingApi) },
+        statement = viewModel { StatementViewModel(accountApi) },
+        history = viewModel { QuoteHistoryViewModel(quotationApi) },
+    )
 
 /** Telas da área logada: início, depósito, compra, venda, posição, extrato e histórico de cotações. */
 private fun NavGraphBuilder.customerArea(
@@ -176,7 +178,7 @@ private fun NavGraphBuilder.customerArea(
 ) {
     composable<HomeRoute> {
         HomeScreen(
-            viewModel = viewModel { dependencies.homeViewModel() },
+            viewModels = dependencies.dashboardViewModels(),
             customerName = customerName(),
             actions =
                 HomeActions(
@@ -192,7 +194,7 @@ private fun NavGraphBuilder.customerArea(
     composable<DepositRoute> {
         DepositScreen(
             viewModel = viewModel { DepositViewModel(dependencies.accountApi, dependencies.pendingRequests) },
-            onBack = { navController.backToHome() },
+            onGoToPurchase = { navController.navigate(PurchaseRoute) },
         )
     }
     composable<PurchaseRoute> {
@@ -206,7 +208,6 @@ private fun NavGraphBuilder.customerArea(
                         dependencies.pendingRequests,
                     )
                 },
-            onBack = { navController.backToHome() },
         )
     }
     composable<SaleRoute> {
@@ -220,33 +221,26 @@ private fun NavGraphBuilder.customerArea(
                         dependencies.pendingRequests,
                     )
                 },
-            onBack = { navController.backToHome() },
         )
     }
     composable<PositionRoute> {
         PositionScreen(
             viewModel = viewModel { PositionViewModel(dependencies.tradingApi) },
-            onBack = { navController.backToHome() },
         )
     }
-    consultationScreens(dependencies, navController)
+    consultationScreens(dependencies)
 }
 
 /** Telas só de consulta da área logada: extrato e histórico de cotações. */
-private fun NavGraphBuilder.consultationScreens(
-    dependencies: AppDependencies,
-    navController: NavHostController,
-) {
+private fun NavGraphBuilder.consultationScreens(dependencies: AppDependencies) {
     composable<StatementRoute> {
         StatementScreen(
             viewModel = viewModel { StatementViewModel(dependencies.accountApi) },
-            onBack = { navController.backToHome() },
         )
     }
     composable<QuoteHistoryRoute> {
         QuoteHistoryScreen(
             viewModel = viewModel { QuoteHistoryViewModel(dependencies.quotationApi) },
-            onBack = { navController.backToHome() },
         )
     }
 }
@@ -276,11 +270,11 @@ private fun FollowSession(
     }
 }
 
-private fun NavDestination?.isAnonymousArea(): Boolean =
+internal fun NavDestination?.isAnonymousArea(): Boolean =
     this == null || hasRoute<LoginRoute>() || hasRoute<RegisterRoute>()
 
 /** Volta ao início; aberto pela URL ou após recarregar, o início pode não estar no histórico. */
-private fun NavHostController.backToHome() {
+internal fun NavHostController.backToHome() {
     if (!popBackStack(HomeRoute, inclusive = false)) navigateClearingHistory(HomeRoute)
 }
 

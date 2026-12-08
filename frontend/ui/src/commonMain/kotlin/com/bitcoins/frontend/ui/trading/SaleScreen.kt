@@ -3,52 +3,47 @@ package com.bitcoins.frontend.ui.trading
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.bitcoins.frontend.core.components.AmountField
 import com.bitcoins.frontend.core.components.BitcoinsCard
 import com.bitcoins.frontend.core.components.ErrorNotice
-import com.bitcoins.frontend.core.components.LoadingState
 import com.bitcoins.frontend.core.components.PrimaryButton
 import com.bitcoins.frontend.core.components.StaleQuoteNotice
+import com.bitcoins.frontend.core.theme.BitcoinsAccents
 import com.bitcoins.frontend.core.theme.tabular
 import com.bitcoins.frontend.state.home.QuoteUiState
 import com.bitcoins.frontend.state.trading.ReinvestmentSummary
 import com.bitcoins.frontend.state.trading.SaleConfirmation
 import com.bitcoins.frontend.state.trading.SaleUiState
 import com.bitcoins.frontend.state.trading.SaleViewModel
-import com.bitcoins.frontend.ui.FormColumn
+import com.bitcoins.frontend.ui.BalanceCard
+import com.bitcoins.frontend.ui.OperationLayout
+import com.bitcoins.frontend.ui.QuickAmounts
+import com.bitcoins.frontend.ui.QuoteReferenceCard
+import com.bitcoins.frontend.ui.actionLabel
 
 /**
- * Tela de venda (US6): saldo, cotação atual e valor em reais a resgatar. Não há estimativa: a venda
- * usa a cotação do momento em que é efetivada, e o valor resgatado, a quantidade vendida e o
- * reinvestimento vêm da resposta da API.
+ * Tela de venda (US6): valor em reais a resgatar, com atalhos de valor, e ao lado o saldo, a cotação
+ * atual e o resumo de como a venda funciona. Não há estimativa: a venda usa a cotação do momento em
+ * que é efetivada, e o valor resgatado, a quantidade vendida e o reinvestimento vêm da resposta da API.
  */
 @Composable
 fun SaleScreen(
     viewModel: SaleViewModel,
-    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
     LaunchedEffect(viewModel) { viewModel.refresh() }
     SaleContent(
         state = state,
-        actions =
-            SaleActions(
-                onAmountChange = viewModel::onAmountChange,
-                onSubmit = viewModel::submit,
-                onBack = onBack,
-            ),
+        actions = SaleActions(onAmountChange = viewModel::onAmountChange, onSubmit = viewModel::submit),
         modifier = modifier,
     )
 }
@@ -57,7 +52,6 @@ fun SaleScreen(
 class SaleActions(
     val onAmountChange: (String) -> Unit,
     val onSubmit: () -> Unit,
-    val onBack: () -> Unit,
 )
 
 @Composable
@@ -66,17 +60,29 @@ private fun SaleContent(
     actions: SaleActions,
     modifier: Modifier = Modifier,
 ) {
-    FormColumn(modifier) {
-        Text("Vender bitcoin", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "A venda liquida seus investimentos do mais antigo para o mais recente, pela cotação da fonte no " +
-                "momento da confirmação. Se sobrar bitcoin do último, ele é reinvestido com a data e o preço " +
-                "originais.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        state.error?.let { ErrorNotice(it) }
-        state.confirmation?.let { SaleConfirmationCard(it) }
-        ReferenceCard(state)
+    val quote = state.quote
+    val available = quote as? QuoteUiState.Available
+    OperationLayout(
+        title = "Vender bitcoin",
+        subtitle =
+            "A venda usa a cotação da fonte no momento da confirmação e o valor resgatado volta para o seu saldo.",
+        aside = {
+            BalanceCard(balance = state.balance, loadError = state.loadError)
+            QuoteReferenceCard(
+                quote = quote,
+                label = "Preço do bitcoin para venda",
+                price = available?.buyPrice,
+                accent = BitcoinsAccents.sell,
+            )
+            SaleStepsCard()
+        },
+        modifier = modifier,
+        notices = {
+            state.error?.let { ErrorNotice(it) }
+            state.confirmation?.let { SaleConfirmationCard(it) }
+            available?.takeIf { it.stale }?.let { StaleQuoteNotice(it.quotedAt) }
+        },
+    ) {
         AmountField(
             value = state.amount,
             onValueChange = actions.onAmountChange,
@@ -84,56 +90,41 @@ private fun SaleContent(
             error = state.amountError,
             enabled = !state.submitting,
         )
-        PrimaryButton(text = "Vender", onClick = actions.onSubmit, loading = state.submitting)
-        TextButton(onClick = actions.onBack) { Text("Voltar ao início") }
+        QuickAmounts(onPick = actions.onAmountChange, enabled = !state.submitting)
+        PrimaryButton(
+            text = actionLabel("Vender", state.amount),
+            onClick = actions.onSubmit,
+            loading = state.submitting,
+            containerColor = BitcoinsAccents.sell,
+        )
     }
 }
 
-/** Saldo disponível e preço de compra da fonte, que é o usado na venda, para referência. */
+/** Como a venda liquida os investimentos (FR-034), em três passos. */
 @Composable
-private fun ReferenceCard(
-    state: SaleUiState,
-    modifier: Modifier = Modifier,
-) {
-    val quote = state.quote
-    (quote as? QuoteUiState.Available)?.takeIf { it.stale }?.let { StaleQuoteNotice(it.quotedAt) }
+private fun SaleStepsCard(modifier: Modifier = Modifier) {
     BitcoinsCard(modifier = modifier) {
-        state.loadError?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        ValueRow(label = "Saldo disponível", value = state.balance)
-        when (quote) {
-            QuoteUiState.Loading -> {
-                LoadingState()
-            }
-
-            is QuoteUiState.Unavailable -> {
-                Text(quote.message, style = MaterialTheme.typography.bodyMedium)
-            }
-
-            is QuoteUiState.Available -> {
-                ValueRow(label = "Preço do bitcoin para venda", value = quote.buyPrice)
-                Text(
-                    "Cotação de ${quote.quotedAt}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        Text("Como a venda funciona", style = MaterialTheme.typography.titleSmall)
+        SaleStep(number = 1, text = "Liquida seus investimentos do mais antigo para o mais recente.")
+        SaleStep(number = 2, text = "Usa a cotação da fonte no momento da confirmação.")
+        SaleStep(
+            number = 3,
+            text = "Se sobrar bitcoin do último, ele é reinvestido com a data e o preço originais.",
+        )
     }
 }
 
 @Composable
-private fun ValueRow(
-    label: String,
-    value: String?,
+private fun SaleStep(
+    number: Int,
+    text: String,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Text(value ?: "—", style = MaterialTheme.typography.titleMedium.tabular())
+    val style = MaterialTheme.typography.bodyMedium
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("$number.", style = style.tabular(), color = color)
+        Text(text, style = style, color = color)
     }
 }
 

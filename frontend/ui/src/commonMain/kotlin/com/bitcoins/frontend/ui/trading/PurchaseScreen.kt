@@ -1,21 +1,15 @@
 package com.bitcoins.frontend.ui.trading
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.bitcoins.frontend.core.components.AmountField
 import com.bitcoins.frontend.core.components.BitcoinsCard
 import com.bitcoins.frontend.core.components.ErrorNotice
-import com.bitcoins.frontend.core.components.LoadingState
 import com.bitcoins.frontend.core.components.PrimaryButton
 import com.bitcoins.frontend.core.components.StaleQuoteNotice
 import com.bitcoins.frontend.core.theme.tabular
@@ -23,28 +17,28 @@ import com.bitcoins.frontend.state.home.QuoteUiState
 import com.bitcoins.frontend.state.trading.PurchaseConfirmation
 import com.bitcoins.frontend.state.trading.PurchaseUiState
 import com.bitcoins.frontend.state.trading.PurchaseViewModel
-import com.bitcoins.frontend.ui.FormColumn
+import com.bitcoins.frontend.ui.BalanceCard
+import com.bitcoins.frontend.ui.OperationLayout
+import com.bitcoins.frontend.ui.QuickAmount
+import com.bitcoins.frontend.ui.QuickAmounts
+import com.bitcoins.frontend.ui.QuoteReferenceCard
+import com.bitcoins.frontend.ui.actionLabel
 
 /**
- * Tela de compra (US4): saldo, cotação atual e valor em reais. Não há estimativa de quantidade: a
- * compra usa a cotação do momento em que é efetivada, e o resultado vem da resposta da API.
+ * Tela de compra (US4): valor em reais, com atalhos de valor, e ao lado o saldo e a cotação atual.
+ * Não há estimativa de quantidade: a compra usa a cotação do momento em que é efetivada, e o
+ * resultado vem da resposta da API.
  */
 @Composable
 fun PurchaseScreen(
     viewModel: PurchaseViewModel,
-    onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsState()
     LaunchedEffect(viewModel) { viewModel.refresh() }
     PurchaseContent(
         state = state,
-        actions =
-            PurchaseActions(
-                onAmountChange = viewModel::onAmountChange,
-                onSubmit = viewModel::submit,
-                onBack = onBack,
-            ),
+        actions = PurchaseActions(onAmountChange = viewModel::onAmountChange, onSubmit = viewModel::submit),
         modifier = modifier,
     )
 }
@@ -53,7 +47,6 @@ fun PurchaseScreen(
 class PurchaseActions(
     val onAmountChange: (String) -> Unit,
     val onSubmit: () -> Unit,
-    val onBack: () -> Unit,
 )
 
 @Composable
@@ -62,15 +55,28 @@ private fun PurchaseContent(
     actions: PurchaseActions,
     modifier: Modifier = Modifier,
 ) {
-    FormColumn(modifier) {
-        Text("Comprar bitcoin", style = MaterialTheme.typography.headlineSmall)
-        Text(
+    val quote = state.quote
+    val available = quote as? QuoteUiState.Available
+    OperationLayout(
+        title = "Comprar bitcoin",
+        subtitle =
             "A compra usa a cotação da fonte no momento da confirmação; a quantidade comprada aparece ao concluir.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        state.error?.let { ErrorNotice(it) }
-        state.confirmation?.let { PurchaseConfirmationCard(it) }
-        ReferenceCard(state)
+        aside = {
+            BalanceCard(balance = state.balance, loadError = state.loadError)
+            QuoteReferenceCard(
+                quote = quote,
+                label = "Preço do bitcoin para compra",
+                price = available?.sellPrice,
+                accent = MaterialTheme.colorScheme.primary,
+            )
+        },
+        modifier = modifier,
+        notices = {
+            state.error?.let { ErrorNotice(it) }
+            state.confirmation?.let { PurchaseConfirmationCard(it) }
+            available?.takeIf { it.stale }?.let { StaleQuoteNotice(it.quotedAt) }
+        },
+    ) {
         AmountField(
             value = state.amount,
             onValueChange = actions.onAmountChange,
@@ -78,56 +84,17 @@ private fun PurchaseContent(
             error = state.amountError,
             enabled = !state.submitting,
         )
-        PrimaryButton(text = "Comprar", onClick = actions.onSubmit, loading = state.submitting)
-        TextButton(onClick = actions.onBack) { Text("Voltar ao início") }
-    }
-}
-
-/** Saldo disponível e preço de venda da fonte, para referência antes de comprar. */
-@Composable
-private fun ReferenceCard(
-    state: PurchaseUiState,
-    modifier: Modifier = Modifier,
-) {
-    val quote = state.quote
-    (quote as? QuoteUiState.Available)?.takeIf { it.stale }?.let { StaleQuoteNotice(it.quotedAt) }
-    BitcoinsCard(modifier = modifier) {
-        state.loadError?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        ValueRow(label = "Saldo disponível", value = state.balance)
-        when (quote) {
-            QuoteUiState.Loading -> {
-                LoadingState()
-            }
-
-            is QuoteUiState.Unavailable -> {
-                Text(quote.message, style = MaterialTheme.typography.bodyMedium)
-            }
-
-            is QuoteUiState.Available -> {
-                ValueRow(label = "Preço do bitcoin para compra", value = quote.sellPrice)
-                Text(
-                    "Cotação de ${quote.quotedAt}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ValueRow(
-    label: String,
-    value: String?,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = MaterialTheme.typography.bodyMedium)
-        Text(value ?: "—", style = MaterialTheme.typography.titleMedium.tabular())
+        QuickAmounts(
+            onPick = actions.onAmountChange,
+            enabled = !state.submitting,
+            // O saldo já vem formatado (`R$ 5.000,00`); sem o prefixo é o texto que o campo aceita.
+            extra = state.balance?.let { QuickAmount(label = "Tudo", amount = it.removePrefix("R$ ")) },
+        )
+        PrimaryButton(
+            text = actionLabel("Comprar", state.amount),
+            onClick = actions.onSubmit,
+            loading = state.submitting,
+        )
     }
 }
 

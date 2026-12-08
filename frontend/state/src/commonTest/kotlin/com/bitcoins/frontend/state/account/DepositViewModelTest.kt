@@ -44,6 +44,37 @@ class DepositViewModelTest {
     }
 
     @Test
+    fun refreshShowsTheBalanceFormatted() =
+        runTest {
+            viewModel.refresh()
+
+            assertEquals("R$ 1.234,56", viewModel.state.value.balance)
+            assertNull(viewModel.state.value.loadError)
+        }
+
+    @Test
+    fun refreshFailureKeepsTheScreenUsableAndExplains() =
+        runTest {
+            api.balanceResult = ApiResult.NetworkFailure
+
+            viewModel.refresh()
+
+            assertNull(viewModel.state.value.balance)
+            assertEquals(UiMessages.transportFailure(ApiResult.NetworkFailure), viewModel.state.value.loadError)
+        }
+
+    @Test
+    fun successReplacesTheBalanceWithTheOneFromTheResponse() =
+        runTest {
+            viewModel.refresh()
+            viewModel.onAmountChange("1.000,00")
+
+            viewModel.submit()
+
+            assertEquals("R$ 2.234,56", viewModel.state.value.balance)
+        }
+
+    @Test
     fun successShowsTheConfirmationFormattedAndClearsTheField() =
         runTest {
             viewModel.onAmountChange("1.000,00")
