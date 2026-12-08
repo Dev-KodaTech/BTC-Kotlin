@@ -141,39 +141,33 @@ class SellBitcoin(
             .flatMap { amount ->
                 when (val live = quotes.fetchLive()) {
                     is Outcome.Success -> {
-                        transactions.inTransaction(SaleError.ServiceUnavailable) { sell(command, amount, live.value) }
+                        transactions.inTransaction(SaleError.ServiceUnavailable) {
+                            underLock(command, amount) { account, request ->
+                                execute(command, account, amount, live.value, request)
+                            }
+                        }
                     }
 
+                    // Sem cotação, a venda não pode ser executada; mas um pedido repetido cuja primeira
+                    // execução já foi efetivada devolve o resultado gravado (FR-055). A chave é lida com
+                    // a conta travada, como em qualquer pedido: uma primeira execução ainda em andamento
+                    // é esperada até 5 s e, além disso, responde OperationInProgress, e não uma recusa.
                     is Outcome.Failure -> {
-                        replayWithoutQuote(command, amount)
+                        transactions.inTransaction(SaleError.ServiceUnavailable) {
+                            underLock(command, amount) { _, _ -> Outcome.Failure(SaleError.QuoteUnavailable) }
+                        }
                     }
                 }
             }
 
     /**
-     * Sem cotação a venda não pode ser executada; mas um pedido repetido cuja primeira execução já
-     * foi efetivada devolve o resultado gravado (FR-055), sem depender da fonte. Sem a leitura da
-     * chave, não se sabe se houve primeira execução: a resposta é inconclusiva (`ServiceUnavailable`)
-     * e a tela reenvia a mesma chave.
+     * Trava a conta e procura a chave de idempotência: pedido repetido devolve o resultado gravado,
+     * chave de outro pedido é recusada e chave livre segue para [onNewRequest].
      */
-    private fun replayWithoutQuote(
+    private fun underLock(
         command: SaleCommand,
         amount: OperationAmount,
-    ): Outcome<SaleResult, SaleError> {
-        val request = IdempotentRequest(IdempotentOperation.SALE, amount.money)
-        return keys.find(command.customerId, command.idempotencyKey).orServiceUnavailable().flatMap { prior ->
-            when (val decision = prior.against(request)) {
-                is PriorRequest.Same -> Outcome.Success(decision.result.copy(replayed = true))
-                PriorRequest.Different -> Outcome.Failure(SaleError.IdempotencyKeyReused)
-                PriorRequest.None -> Outcome.Failure(SaleError.QuoteUnavailable)
-            }
-        }
-    }
-
-    private fun sell(
-        command: SaleCommand,
-        amount: OperationAmount,
-        quote: Quote,
+        onNewRequest: (Account, IdempotentRequest) -> Outcome<SaleResult, SaleError>,
     ): Outcome<SaleResult, SaleError> =
         accounts
             .findForUpdate(command.customerId)
@@ -184,7 +178,7 @@ class SellBitcoin(
                     when (val decision = prior.against(request)) {
                         is PriorRequest.Same -> Outcome.Success(decision.result.copy(replayed = true))
                         PriorRequest.Different -> Outcome.Failure(SaleError.IdempotencyKeyReused)
-                        PriorRequest.None -> execute(command, account, amount, quote, request)
+                        PriorRequest.None -> onNewRequest(account, request)
                     }
                 }
             }

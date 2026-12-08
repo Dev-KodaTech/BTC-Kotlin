@@ -2,6 +2,7 @@ package com.bitcoins.infrastructure.persistence.idempotency
 
 import com.bitcoins.application.account.DepositResult
 import com.bitcoins.application.shared.Clock
+import com.bitcoins.application.shared.DependencyUnavailable
 import com.bitcoins.application.shared.IdempotencyKey
 import com.bitcoins.application.shared.IdempotentOperation
 import com.bitcoins.application.shared.IdempotentRecord
@@ -181,6 +182,43 @@ class JpaIdempotencyStoreTest : InfrastructureTestBase() {
 
         assertEquals(Outcome.Success(null), deposits.find(ana, old))
         assertEquals(Outcome.Success(IdempotentRecord(request, result)), deposits.find(ana, key))
+    }
+
+    @Test
+    fun `a chave com mais de 24 horas e esquecida mesmo antes do expurgo e substituida na gravacao`() {
+        transactions.executeWithoutResult { deposits.record(ana, key, request, operationId, result) }
+        now = now.plus(Duration.ofHours(24)).minusMillis(1)
+        assertEquals(Outcome.Success(IdempotentRecord(request, result)), deposits.find(ana, key))
+
+        now = now.plusMillis(2)
+
+        assertEquals(Outcome.Success(null), deposits.find(ana, key))
+        val newRequest = IdempotentRequest(IdempotentOperation.DEPOSIT, money("50.00"))
+        val newResult = DepositResult(operationId, money("50.00"), money("1150.50"), now)
+        val written =
+            transactions.execute { deposits.record(ana, key, newRequest, operationId, newResult) }
+        assertEquals(Outcome.Success(Unit), written)
+        assertEquals(Outcome.Success(IdempotentRecord(newRequest, newResult)), deposits.find(ana, key))
+        assertEquals(1, jdbc.queryForObject("SELECT count(*) FROM idempotency_key", Int::class.java))
+    }
+
+    @Test
+    fun `gravar de novo uma chave ainda valida nao a substitui e responde indisponivel`() {
+        transactions.executeWithoutResult { deposits.record(ana, key, request, operationId, result) }
+        val other = IdempotentRequest(IdempotentOperation.DEPOSIT, money("50.00"))
+
+        val written = transactions.execute { deposits.record(ana, key, other, operationId, result) }
+
+        assertEquals(Outcome.Failure(DependencyUnavailable), written)
+        assertEquals(Outcome.Success(IdempotentRecord(request, result)), deposits.find(ana, key))
+    }
+
+    @Test
+    fun `resultado gravado ilegivel vira indisponibilidade registrada, e nao excecao`() {
+        transactions.executeWithoutResult { deposits.record(ana, key, request, operationId, result) }
+        jdbc.update("UPDATE idempotency_key SET response = '{\"quebrado\": true}'")
+
+        assertEquals(Outcome.Failure(DependencyUnavailable), deposits.find(ana, key))
     }
 
     private fun money(raw: String): Money = (Money.of(BigDecimal(raw)) as Outcome.Success).value

@@ -6,8 +6,10 @@ import com.bitcoins.shared.constants.FieldErrorCode
 import com.bitcoins.shared.contracts.ErrorResponse
 import com.bitcoins.shared.contracts.FieldError
 import org.slf4j.LoggerFactory
+import org.springframework.http.HttpHeaders
 import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
+import org.springframework.web.HttpMediaTypeNotAcceptableException
 import org.springframework.web.HttpMediaTypeNotSupportedException
 import org.springframework.web.HttpRequestMethodNotSupportedException
 import org.springframework.web.bind.MethodArgumentNotValidException
@@ -70,8 +72,16 @@ class GlobalExceptionHandler(
     @ExceptionHandler(NoHandlerFoundException::class, NoResourceFoundException::class)
     fun handleNotFound(): ResponseEntity<ErrorResponse> = mapper.toResponse(ErrorCode.NOT_FOUND)
 
+    /** O 405 informa em `Allow` os métodos aceitos pelo recurso (RFC 9110). */
     @ExceptionHandler(HttpRequestMethodNotSupportedException::class)
-    fun handleMethodNotAllowed(): ResponseEntity<ErrorResponse> = mapper.toResponse(ErrorCode.METHOD_NOT_ALLOWED)
+    fun handleMethodNotAllowed(exception: HttpRequestMethodNotSupportedException): ResponseEntity<ErrorResponse> {
+        val allow = HttpHeaders().apply { exception.supportedHttpMethods?.let { this.allow = it } }
+        return mapper.toResponse(ErrorCode.METHOD_NOT_ALLOWED, extraHeaders = allow)
+    }
+
+    /** `Accept` sem JSON é erro do cliente, nunca falha do servidor. */
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException::class)
+    fun handleNotAcceptable(): ResponseEntity<ErrorResponse> = mapper.notAcceptable()
 
     @ExceptionHandler(HttpMediaTypeNotSupportedException::class)
     fun handleUnsupportedMediaType(): ResponseEntity<ErrorResponse> =

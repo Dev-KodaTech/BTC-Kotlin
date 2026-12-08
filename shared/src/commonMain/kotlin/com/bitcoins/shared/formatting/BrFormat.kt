@@ -24,6 +24,9 @@ object BrFormat {
     /** `"0.00100000"` → `"0,00100000 BTC"`. */
     fun bitcoin(quantity: String): String = "${decimal(quantity)} BTC"
 
+    /** Contagem com separador de milhar: `1234` → `"1.234"`. */
+    fun count(value: Long): String = decimal(value.toString())
+
     /** `"-5.18"` → `"-5,18%"`. */
     fun percent(value: String): String = "${decimal(value)}%"
 

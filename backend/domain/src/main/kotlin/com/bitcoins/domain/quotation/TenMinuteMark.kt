@@ -2,7 +2,6 @@ package com.bitcoins.domain.quotation
 
 import com.bitcoins.domain.shared.Outcome
 import com.bitcoins.domain.shared.PlatformTimeZone
-import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 
@@ -23,7 +22,6 @@ class TenMinuteMark private constructor(
     override fun toString(): String = "TenMinuteMark($instant)"
 
     companion object {
-        val INTERVAL: Duration = Duration.ofMinutes(10)
         private const val MINUTES_PER_MARK = 10
 
         /** A marca que contém o [instant]: truncado para o múltiplo de 10 minutos anterior, em São Paulo. */

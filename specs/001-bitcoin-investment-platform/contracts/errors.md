@@ -44,6 +44,14 @@ Um erro nunca é devolvido com status de sucesso (Constitution, Semântica HTTP)
 Observações:
 
 - `LOGIN_TEMPORARILY_BLOCKED` inclui o cabeçalho `Retry-After` em segundos.
+- `METHOD_NOT_ALLOWED` inclui o cabeçalho `Allow` com os métodos aceitos pelo recurso.
+- Cabeçalho `Accept` que exclui JSON responde `406` com o código `UNSUPPORTED_MEDIA_TYPE` e a mesma
+  mensagem, sempre em JSON: é erro do cliente, nunca `INTERNAL_ERROR`.
+- Erros que passam pelo dispatch de erro do servlet, fora do Spring MVC (por exemplo, a URL recusada
+  pelo firewall do Spring Security), também trazem este corpo: `401` → `UNAUTHENTICATED`, `404` →
+  `NOT_FOUND`, `405` → `METHOD_NOT_ALLOWED`, `415` → `UNSUPPORTED_MEDIA_TYPE`, `503` →
+  `SERVICE_UNAVAILABLE`, qualquer outro `4xx` → `400 MALFORMED_REQUEST` e o restante →
+  `500 INTERNAL_ERROR`.
 - `UNAUTHENTICATED` inclui `WWW-Authenticate: Bearer`.
 - `INVALID_CREDENTIALS` tem a mesma resposta para senha errada e para email inexistente.
 - `QUOTE_UNAVAILABLE` em `GET /quotes/current` só ocorre quando também não existe última cotação

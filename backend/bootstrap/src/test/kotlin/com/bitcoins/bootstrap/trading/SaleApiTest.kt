@@ -500,6 +500,31 @@ class SaleApiTest : IntegrationTestBase() {
         assertEquals(1, saleEvents())
     }
 
+    @Test
+    fun `repeticao com a fonte fora do ar durante a primeira execucao responde 409, e nao 503, e depois o original`() {
+        val ana = api.registerAndLogin("ana@exemplo.com")
+        insertInvestment(ana, "2026-01-01T12:00:00Z")
+
+        InFlightOperation(jdbc, transactionManager, ana.id, key, "SALE", "100.00") {
+            api.sale(ana, "100.00", key)
+        }.use { inFlight ->
+            source.available = false
+            redis.delete("quote:live:slot")
+            assertError(api.sale(ana, "100.00", key), 409, ErrorCode.OPERATION_IN_PROGRESS)
+
+            val first = inFlight.finish()
+            redis.delete("quote:live:slot")
+            val after = api.sale(ana, "100.00", key)
+
+            assertEquals(201, first.response.status, first.body())
+            assertEquals(201, after.response.status, after.body())
+            assertEquals("true", after.response.getHeader(ApiHeaders.IDEMPOTENT_REPLAYED))
+            assertEquals(first.body(), after.body())
+        }
+        assertEquals("100.00", balanceOf(ana))
+        assertEquals(1, saleEvents())
+    }
+
     private fun sold(result: MvcResult): SaleResponse {
         assertEquals(201, result.response.status, result.body())
         return ApiJson.decodeFromString(SaleResponse.serializer(), result.body())

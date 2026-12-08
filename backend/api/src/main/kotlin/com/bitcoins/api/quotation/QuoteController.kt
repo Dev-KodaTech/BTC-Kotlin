@@ -2,6 +2,7 @@ package com.bitcoins.api.quotation
 
 import com.bitcoins.api.error.ErrorResponseMapper
 import com.bitcoins.api.support.ApiDateTime
+import com.bitcoins.api.support.LogContext
 import com.bitcoins.api.support.toJsonBody
 import com.bitcoins.application.quotation.GetCurrentQuote
 import com.bitcoins.application.quotation.GetQuoteHistory
@@ -14,7 +15,6 @@ import com.bitcoins.shared.contracts.QuoteHistoryPointResponse
 import com.bitcoins.shared.contracts.QuoteHistoryResponse
 import com.bitcoins.shared.contracts.QuoteResponse
 import kotlinx.serialization.json.JsonElement
-import org.slf4j.MDC
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
@@ -31,7 +31,7 @@ class QuoteController(
 ) {
     @GetMapping(ApiRoutes.BASE + ApiRoutes.QUOTES_CURRENT)
     fun current(customerId: CustomerId): ResponseEntity<JsonElement> =
-        MDC.putCloseable(CUSTOMER_ID, customerId.toString()).use {
+        LogContext.withCustomer(customerId) {
             getCurrentQuote().fold(
                 onSuccess = { ResponseEntity.ok(it.toResponse()).toJsonBody(QuoteResponse.serializer()) },
                 onFailure = { error -> errors.toResponse(error).toJsonBody(ErrorResponse.serializer()) },
@@ -40,7 +40,7 @@ class QuoteController(
 
     @GetMapping(ApiRoutes.BASE + ApiRoutes.QUOTES_HISTORY)
     fun history(customerId: CustomerId): ResponseEntity<JsonElement> =
-        MDC.putCloseable(CUSTOMER_ID, customerId.toString()).use {
+        LogContext.withCustomer(customerId) {
             getQuoteHistory().fold(
                 onSuccess = { points ->
                     ResponseEntity
@@ -57,8 +57,4 @@ class QuoteController(
             buyPrice = buyPrice.toPlainString(),
             sellPrice = sellPrice.toPlainString(),
         )
-
-    private companion object {
-        const val CUSTOMER_ID = "customerId"
-    }
 }

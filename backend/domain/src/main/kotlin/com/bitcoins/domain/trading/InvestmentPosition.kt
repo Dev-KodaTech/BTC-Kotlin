@@ -141,24 +141,22 @@ class InvestmentPosition private constructor(
         while (!finished && remaining > Money.ZERO && pending.hasNext()) {
             val investment = pending.next()
             val whole = investment.quantity * price
-            // Cabe inteiro no que falta: vende tudo e segue com o restante.
-            val wholeRemainder = (remaining - whole) as? Outcome.Success
-            if (wholeRemainder != null) {
+            if (whole <= remaining) {
+                // Cabe inteiro no que falta: vende tudo e segue com o restante.
                 redemptions += Redemption(investment.id, investment.quantity, whole)
                 liquidated += investment.liquidate(now)
-                remaining = wholeRemainder.value
+                remaining = remaining.reducedBy(whole)
             } else {
-                // Não cabe: vende só o necessário, e a venda termina nele. Como o valor inteiro
-                // supera o restante, a quantidade vendida é menor que a do investimento.
+                // Não cabe: vende só o necessário, e a venda termina nele. Como
+                // floor2(sold × price) ≤ remaining < floor2(quantity × price), sold < quantity e
+                // sempre há sobra para reinvestir.
                 val sold = remaining / price
-                val leftover = (investment.quantity - sold) as? Outcome.Success
-                if (!sold.isZero() && leftover != null) {
+                if (!sold.isZero()) {
                     redemptions += Redemption(investment.id, sold, sold * price)
                     liquidated += investment.liquidate(now)
-                    if (!leftover.value.isZero()) {
-                        val reinvested = Investment.reinvest(newInvestmentId(), investment, leftover.value, now)
-                        reinvestment = Reinvestment(reinvested, investment.id)
-                    }
+                    val leftover = investment.quantity.reducedBy(sold)
+                    val reinvested = Investment.reinvest(newInvestmentId(), investment, leftover, now)
+                    reinvestment = Reinvestment(reinvested, investment.id)
                 }
                 finished = true
             }

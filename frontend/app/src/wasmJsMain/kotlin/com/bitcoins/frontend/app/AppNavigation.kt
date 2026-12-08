@@ -38,6 +38,7 @@ import com.bitcoins.frontend.state.home.HomeViewModel
 import com.bitcoins.frontend.state.identity.LoginViewModel
 import com.bitcoins.frontend.state.identity.RegisterViewModel
 import com.bitcoins.frontend.state.quotation.QuoteHistoryViewModel
+import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.frontend.state.session.SessionState
 import com.bitcoins.frontend.state.session.SessionStore
 import com.bitcoins.frontend.state.trading.PositionViewModel
@@ -62,6 +63,7 @@ import kotlin.time.Clock
 /** Dependências compostas em [main] e entregues às telas. */
 class AppDependencies(
     val sessionStore: SessionStore,
+    val pendingRequests: PendingRequests,
     val identityApi: IdentityApi,
     val accountApi: AccountApi,
     val quotationApi: QuotationApi,
@@ -189,7 +191,7 @@ private fun NavGraphBuilder.customerArea(
     }
     composable<DepositRoute> {
         DepositScreen(
-            viewModel = viewModel { DepositViewModel(dependencies.accountApi) },
+            viewModel = viewModel { DepositViewModel(dependencies.accountApi, dependencies.pendingRequests) },
             onBack = { navController.backToHome() },
         )
     }
@@ -201,6 +203,7 @@ private fun NavGraphBuilder.customerArea(
                         dependencies.tradingApi,
                         dependencies.accountApi,
                         dependencies.quotationApi,
+                        dependencies.pendingRequests,
                     )
                 },
             onBack = { navController.backToHome() },
@@ -214,6 +217,7 @@ private fun NavGraphBuilder.customerArea(
                         dependencies.tradingApi,
                         dependencies.accountApi,
                         dependencies.quotationApi,
+                        dependencies.pendingRequests,
                     )
                 },
             onBack = { navController.backToHome() },

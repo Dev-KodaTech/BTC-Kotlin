@@ -13,7 +13,6 @@ kotlin {
             api(libs.compose.ui)
             api(libs.compose.material3)
             api(libs.compose.components.resources)
-            api(libs.shared)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

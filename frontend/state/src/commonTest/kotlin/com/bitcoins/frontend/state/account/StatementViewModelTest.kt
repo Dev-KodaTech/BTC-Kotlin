@@ -1,5 +1,6 @@
 package com.bitcoins.frontend.state.account
 
+import app.cash.turbine.test
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.UiMessages
@@ -295,6 +296,23 @@ class StatementViewModelTest {
             assertEquals("", state.fromInput)
             assertEquals("", state.toInput)
             assertEquals("Últimos 90 dias", state.periodDescription)
+        }
+
+    @Test
+    fun totalOfMovementsIsFormattedInPtBr() =
+        runTest {
+            api.statementResult = ApiResult.Success(FakeAccountApi.statement.copy(totalItems = 1234))
+
+            viewModel.state.test {
+                assertEquals("0 movimentação(ões)", awaitItem().totalItemsDescription)
+
+                viewModel.refresh()
+
+                var state = awaitItem()
+                while (!state.loaded) state = awaitItem()
+                assertEquals("1.234 movimentação(ões)", state.totalItemsDescription)
+                cancelAndIgnoreRemainingEvents()
+            }
         }
 
     @Test

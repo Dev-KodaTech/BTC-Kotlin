@@ -23,6 +23,14 @@ class FormattingTest {
     }
 
     @Test
+    fun formatsCountWithThousandsSeparator() {
+        assertEquals("0", BrFormat.count(0))
+        assertEquals("999", BrFormat.count(999))
+        assertEquals("1.234", BrFormat.count(1234))
+        assertEquals("1.234.567", BrFormat.count(1_234_567))
+    }
+
+    @Test
     fun formatsPercentKeepingTheSign() {
         assertEquals("12,34%", BrFormat.percent("12.34"))
         assertEquals("-5,18%", BrFormat.percent("-5.18"))

@@ -50,7 +50,7 @@ fun StatementScreen(
         )
         state.error?.let { ErrorNotice(it) }
         Text(
-            "${state.periodDescription}: ${state.totalItems} movimentação(ões)",
+            "${state.periodDescription}: ${state.totalItemsDescription}",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

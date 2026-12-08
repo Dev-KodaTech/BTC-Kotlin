@@ -68,8 +68,9 @@ interface LoginAttemptTracker {
     fun remainingBlock(email: EmailAddress): Outcome<Duration?, DependencyUnavailable>
 
     /**
-     * Registra uma falha e devolve quantas houve na janela corrente. A janela começa na primeira
-     * falha e dura [window]; passada a janela, a contagem recomeça.
+     * Registra uma falha e devolve quantas houve nos últimos [window], contando esta. A janela é
+     * deslizante: cada falha deixa de contar [window] depois de ocorrer, sem que a contagem inteira
+     * recomece de uma vez.
      */
     fun recordFailure(
         email: EmailAddress,

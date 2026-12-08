@@ -25,6 +25,9 @@ import org.springframework.kafka.KafkaException as SpringKafkaException
  *
  * A publicação do lote para no primeiro envio que falha. Toda falha do Kafka é convertida aqui,
  * na fronteira, e nunca atravessa a transação: os eventos já confirmados no lote são marcados.
+ *
+ * A ordem dos eventos de um cliente só é preservada dentro de uma réplica: réplicas diferentes
+ * publicam lotes disjuntos em paralelo. Isso é aceito para emails informativos (docs/adr/0003).
  */
 class OutboxRelay(
     private val jdbc: JdbcTemplate,

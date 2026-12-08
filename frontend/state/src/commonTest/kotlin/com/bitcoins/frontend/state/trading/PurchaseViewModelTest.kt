@@ -6,7 +6,9 @@ import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.FakeAccountApi
 import com.bitcoins.frontend.state.home.FakeQuotationApi
 import com.bitcoins.frontend.state.home.QuoteUiState
+import com.bitcoins.frontend.state.identity.MemorySessionStorage
 import com.bitcoins.frontend.state.identity.apiError
+import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
@@ -30,12 +32,14 @@ class PurchaseViewModelTest {
     private val accounts = FakeAccountApi()
     private val quotes = FakeQuotationApi()
     private var generatedKeys = 0
+    private val storage = MemorySessionStorage()
+    private val pending = PendingRequests(storage) { "chave-${generatedKeys++}" }
     private lateinit var viewModel: PurchaseViewModel
 
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = PurchaseViewModel(trading, accounts, quotes) { "chave-${generatedKeys++}" }
+        viewModel = PurchaseViewModel(trading, accounts, quotes, pending)
     }
 
     @AfterTest
@@ -246,6 +250,23 @@ class PurchaseViewModelTest {
             viewModel.submit()
 
             assertEquals(listOf("chave-0", "chave-1"), trading.purchaseKeys)
+        }
+
+    @Test
+    fun thePendingKeySurvivesLeavingTheScreenOrReloadingThePage() =
+        runTest {
+            viewModel.onAmountChange("100")
+            trading.purchaseResult = ApiResult.NetworkFailure
+            viewModel.submit()
+
+            // Nova tela (voltar ao início, recarregar a página): outro ViewModel, o mesmo armazenamento da sessão.
+            val again =
+                PurchaseViewModel(trading, accounts, quotes, PendingRequests(storage) { "chave-${generatedKeys++}" })
+            again.onAmountChange("100,00")
+            trading.purchaseResult = ApiResult.Success(FakeTradingApi.purchase)
+            again.submit()
+
+            assertEquals(listOf("chave-0", "chave-0"), trading.purchaseKeys)
         }
 
     @Test

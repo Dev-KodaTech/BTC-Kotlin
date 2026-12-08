@@ -4,6 +4,7 @@ import com.bitcoins.application.shared.DependencyUnavailable
 import com.bitcoins.domain.identity.EmailAddress
 import com.bitcoins.domain.shared.Outcome
 import com.bitcoins.infrastructure.InfrastructureTestBase
+import org.mockito.Mockito
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration
 import org.springframework.data.redis.connection.lettuce.LettuceClientConfiguration
@@ -32,12 +33,26 @@ class RedisLoginAttemptTrackerTest : InfrastructureTestBase() {
     }
 
     @Test
-    fun `conta as falhas e a janela comeca na primeira`() {
+    fun `conta as falhas e a chave expira com a janela`() {
         assertEquals(Outcome.Success(1), tracker.recordFailure(ana, window))
         assertEquals(Outcome.Success(2), tracker.recordFailure(ana, window))
 
         val ttl = redis.getExpire(RedisLoginAttemptTracker.failuresKey(ana), TimeUnit.SECONDS)
         assertTrue(ttl in 1..window.seconds, "ttl: $ttl")
+    }
+
+    @Test
+    fun `a janela desliza - cada falha deixa de contar quando passa da janela`() {
+        val short = Duration.ofMillis(1500)
+        tracker.recordFailure(ana, short)
+        Thread.sleep(1000)
+        tracker.recordFailure(ana, short)
+        tracker.recordFailure(ana, short)
+
+        Thread.sleep(700)
+
+        // A primeira saiu da janela; as duas seguintes, de 700 ms atrás, ainda contam.
+        assertEquals(Outcome.Success(3), tracker.recordFailure(ana, short))
     }
 
     @Test
@@ -79,6 +94,16 @@ class RedisLoginAttemptTrackerTest : InfrastructureTestBase() {
         tracker.clearFailures(ana)
 
         assertEquals(Outcome.Success(1), tracker.recordFailure(ana, window))
+    }
+
+    @Test
+    fun `script de contagem sem resultado vira DependencyUnavailable, e nao excecao`() {
+        // Um template simulado devolve null em qualquer chamada, inclusive na execução do script.
+        val silent = Mockito.mock(StringRedisTemplate::class.java)
+
+        val result = RedisLoginAttemptTracker(silent).recordFailure(ana, window)
+
+        assertEquals(Outcome.Failure(DependencyUnavailable), result)
     }
 
     @Test

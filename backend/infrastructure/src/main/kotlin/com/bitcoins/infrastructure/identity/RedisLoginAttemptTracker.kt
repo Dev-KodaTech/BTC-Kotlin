@@ -4,6 +4,7 @@ import com.bitcoins.application.identity.LoginAttemptTracker
 import com.bitcoins.application.shared.DependencyUnavailable
 import com.bitcoins.domain.identity.EmailAddress
 import com.bitcoins.domain.shared.Outcome
+import com.bitcoins.domain.shared.flatMap
 import org.slf4j.LoggerFactory
 import org.springframework.dao.DataAccessException
 import org.springframework.data.redis.core.StringRedisTemplate
@@ -13,9 +14,10 @@ import java.time.Duration
 import java.util.concurrent.TimeUnit
 
 /**
- * Contador de falhas e bloqueio de login no Redis, comuns a todas as réplicas (data-model.md
- * seção 4). O email entra na chave como SHA-256, para não aparecer no keyspace. Falhas do Redis
- * viram [DependencyUnavailable] e o login é recusado (research.md R-16 D-6).
+ * Falhas e bloqueio de login no Redis, comuns a todas as réplicas (data-model.md seção 4). As
+ * falhas são contadas numa janela deslizante. O email entra na chave como SHA-256, para não
+ * aparecer no keyspace. Falhas do Redis viram [DependencyUnavailable] e o login é recusado
+ * (research.md R-16 D-6).
  */
 class RedisLoginAttemptTracker(
     private val redis: StringRedisTemplate,
@@ -33,8 +35,14 @@ class RedisLoginAttemptTracker(
         window: Duration,
     ): Outcome<Int, DependencyUnavailable> =
         redisCall {
-            val count = redis.execute(incrementWithinWindow, listOf(failuresKey(email)), window.toMillis().toString())
-            checkNotNull(count) { "Script de contagem sem resultado" }.toInt()
+            redis.execute(countWithinSlidingWindow, listOf(failuresKey(email)), window.toMillis().toString())
+        }.flatMap { count ->
+            if (count == null) {
+                logger.error("Script de contagem de falhas de login sem resultado")
+                Outcome.Failure(DependencyUnavailable)
+            } else {
+                Outcome.Success(count.toInt())
+            }
         }
 
     override fun block(
@@ -67,17 +75,25 @@ class RedisLoginAttemptTracker(
         private const val BLOCKED_MARKER = "1"
 
         /**
-         * Incrementa e, na primeira falha da janela, define a expiração; atômico no Redis. Uma chave
-         * sem expiração (que não deveria existir) também recebe a janela, para nunca durar para sempre.
+         * Janela deslizante, atômica no Redis: cada falha é um membro do conjunto ordenado com o
+         * instante (relógio do Redis, comum às réplicas) como pontuação. Remove as falhas com mais de
+         * ARGV[1] ms, acrescenta a atual e devolve quantas restam. A chave expira junto com a falha
+         * mais recente, para não durar para sempre.
          */
-        private val incrementWithinWindow =
+        private val countWithinSlidingWindow =
             DefaultRedisScript(
                 """
-                local count = redis.call('INCR', KEYS[1])
-                if count == 1 or redis.call('PTTL', KEYS[1]) == -1 then
-                    redis.call('PEXPIRE', KEYS[1], ARGV[1])
+                local time = redis.call('TIME')
+                local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
+                local window = tonumber(ARGV[1])
+                redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now - window)
+                local member = time[1] .. '.' .. time[2]
+                local suffix = 0
+                while redis.call('ZADD', KEYS[1], 'NX', now, member .. ':' .. suffix) == 0 do
+                    suffix = suffix + 1
                 end
-                return count
+                redis.call('PEXPIRE', KEYS[1], window)
+                return redis.call('ZCARD', KEYS[1])
                 """.trimIndent(),
                 Long::class.java,
             )

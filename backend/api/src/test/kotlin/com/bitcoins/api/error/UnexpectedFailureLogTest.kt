@@ -3,12 +3,26 @@ package com.bitcoins.api.error
 import ch.qos.logback.classic.Logger
 import ch.qos.logback.classic.spi.ILoggingEvent
 import ch.qos.logback.core.read.ListAppender
+import com.bitcoins.api.quotation.QuoteController
 import com.bitcoins.api.standaloneMockMvc
 import com.bitcoins.api.support.LogContext
+import com.bitcoins.api.trading.MarketController
+import com.bitcoins.application.quotation.GetCurrentQuote
+import com.bitcoins.application.quotation.GetQuoteHistory
+import com.bitcoins.application.quotation.QuoteCache
+import com.bitcoins.application.quotation.QuoteHistoryRepository
+import com.bitcoins.application.quotation.QuoteProvider
+import com.bitcoins.application.shared.Clock
+import com.bitcoins.application.trading.DailyVolumeReader
+import com.bitcoins.application.trading.GetDailyVolume
 import com.bitcoins.domain.shared.CustomerId
 import com.bitcoins.domain.shared.OperationId
+import com.bitcoins.shared.constants.ApiRoutes
+import org.mockito.Mockito.mock
+import org.mockito.stubbing.Answer
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RestController
@@ -49,6 +63,32 @@ class UnexpectedFailureLogTest {
     fun stopCapture() {
         handlerLogger.detachAppender(appender)
         appender.stop()
+    }
+
+    @Test
+    fun `cotacao, historico e volume do dia registram a falha inesperada com o cliente`() {
+        val failing = Answer<Any> { throw IllegalStateException("defeito") }
+        val brokenClock = Clock { error("defeito") }
+        val mapper = ErrorResponseMapper()
+        val quotes =
+            QuoteController(
+                GetCurrentQuote(mock(QuoteProvider::class.java, failing), mock(QuoteCache::class.java, failing)),
+                GetQuoteHistory(mock(QuoteHistoryRepository::class.java, failing), brokenClock),
+                mapper,
+            )
+        val market = MarketController(GetDailyVolume(mock(DailyVolumeReader::class.java, failing), brokenClock), mapper)
+        val mockMvc = standaloneMockMvc(quotes, market, authenticated = customerId)
+
+        listOf(ApiRoutes.QUOTES_CURRENT, ApiRoutes.QUOTES_HISTORY, ApiRoutes.MARKET_DAILY_VOLUME).forEach { route ->
+            appender.list.clear()
+
+            val result = mockMvc.perform(get(ApiRoutes.BASE + route)).andReturn()
+
+            assertEquals(500, result.response.status, route)
+            val mdc = appender.list.single { it.formattedMessage == "Falha inesperada" }.mdcPropertyMap
+            assertEquals(customerId.toString(), mdc[LogContext.CUSTOMER_ID], route)
+            assertNull(MDC.get(LogContext.CUSTOMER_ID), route)
+        }
     }
 
     @Test

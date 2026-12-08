@@ -13,6 +13,8 @@ import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.frontend.state.home.QuoteUiState
 import com.bitcoins.frontend.state.isInconclusive
+import com.bitcoins.frontend.state.session.PendingOperation
+import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
 import com.bitcoins.shared.contracts.ErrorResponse
@@ -24,8 +26,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 
 /** Sobra de bitcoin reinvestida com a data e o preço da compra original (FR-034), já formatada. */
 data class ReinvestmentSummary(
@@ -36,14 +36,13 @@ data class ReinvestmentSummary(
 )
 
 /**
- * Venda concluída, com os valores da resposta da API já formatados em pt-BR.
- * [redeemedLessThanRequested] indica que o arredondamento para baixo creditou alguns centavos a
- * menos que o pedido (FR-035); [liquidatedInvestments] é quantos investimentos a venda alcançou.
+ * Venda concluída, com os valores da resposta da API já formatados em pt-BR, sem interpretação: o
+ * valor pedido e o valor efetivamente resgatado são exibidos como a API os informa (FR-035).
+ * [liquidatedInvestments] é quantos investimentos a venda alcançou.
  */
 data class SaleConfirmation(
     val requestedAmount: String,
     val redeemedAmount: String,
-    val redeemedLessThanRequested: Boolean,
     val btcQuantitySold: String,
     val price: String,
     val balance: String,
@@ -74,22 +73,19 @@ data class SaleUiState(
  * é estimado aqui: a venda usa a cotação ao vivo do momento, que só o backend conhece (plan.md, Sem
  * estimativa).
  *
- * A chave de idempotência segue a mesma regra da compra (FR-055): mantida sem resposta conclusiva
- * (falha de rede, resposta inesperada, operação em andamento); descartada no sucesso, na recusa ou
- * quando o valor muda.
+ * A chave de idempotência segue a mesma regra da compra (FR-055): guardada em [PendingRequests]
+ * sem resposta conclusiva (falha de rede, resposta inesperada, operação em andamento), inclusive
+ * depois de sair da tela ou recarregar a página; descartada no sucesso ou na recusa; outro valor
+ * recebe chave nova.
  */
-@OptIn(ExperimentalUuidApi::class)
 class SaleViewModel(
     private val tradingApi: TradingApi,
     private val accountApi: AccountApi,
     private val quotationApi: QuotationApi,
-    private val newKey: () -> String = { Uuid.random().toString() },
+    private val pending: PendingRequests,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(SaleUiState())
     val state: StateFlow<SaleUiState> = mutableState.asStateFlow()
-
-    /** Chave da venda pendente de resposta conclusiva; `null` quando o próximo envio é um pedido novo. */
-    private var pendingKey: String? = null
 
     /** Lê o saldo e a cotação atual; a tela pede cada vez que é exibida. */
     fun refresh() {
@@ -98,7 +94,6 @@ class SaleViewModel(
     }
 
     fun onAmountChange(value: String) {
-        pendingKey = null
         mutableState.update { it.copy(amount = value, amountError = null, error = null, confirmation = null) }
     }
 
@@ -117,10 +112,10 @@ class SaleViewModel(
                 }
             }
         mutableState.value = current.copy(submitting = true, error = null, confirmation = null)
-        val key = pendingKey ?: newKey().also { pendingKey = it }
+        val key = pending.keyFor(PendingOperation.SALE, amount)
         viewModelScope.launch {
             val result = tradingApi.sell(AmountRequest(amount), key)
-            if (!result.isInconclusive()) pendingKey = null
+            if (!result.isInconclusive()) pending.conclude(PendingOperation.SALE)
             mutableState.update { it.afterResponse(result) }
         }
     }
@@ -213,8 +208,6 @@ class SaleViewModel(
         SaleConfirmation(
             requestedAmount = BrFormat.reais(requestedAmount),
             redeemedAmount = BrFormat.reais(redeemedAmount),
-            // Os dois vêm da API com 2 casas: diferentes, o crédito ficou abaixo do pedido.
-            redeemedLessThanRequested = redeemedAmount != requestedAmount,
             btcQuantitySold = BrFormat.bitcoin(btcQuantitySold),
             price = BrFormat.reais(price),
             balance = BrFormat.reais(balance),

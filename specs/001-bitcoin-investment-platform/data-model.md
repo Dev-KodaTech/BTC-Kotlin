@@ -196,7 +196,7 @@ recibo da operação efetivada, gravado pelo caso de uso na mesma transação da
 | `amount` | `Money` | valor pedido; comparado numericamente (`100` = `100.00`) |
 | `operationId` | `OperationId` | operação efetivada |
 | `result` | resultado do caso de uso | devolvido sem mudança quando o pedido se repete |
-| `createdAt` | Instant | lembrada por no mínimo 24 horas |
+| `createdAt` | Instant | lembrada por 24 horas; depois disso, esquecida |
 
 Regras:
 
@@ -341,6 +341,9 @@ Gravação com `ON CONFLICT (event_id) DO NOTHING` (reentrega do Kafka não dupl
 - Inserida **na mesma transação** da operação, depois do lançamento e do evento.
 - Índice `(created_at)` para o expurgo: um job de hora em hora remove as linhas com mais de 24
   horas. O `DELETE` é idempotente e roda em todas as réplicas.
+- A leitura ignora as linhas com mais de 24 horas e a gravação substitui uma delas
+  (`ON CONFLICT ... DO UPDATE ... WHERE created_at` antigo), para que a chave seja esquecida
+  exatamente após 24 horas, sem depender do horário do expurgo.
 - Migration própria, `V2_1__idempotency_key.sql`, entre a V2 e a V3 de investimentos.
 
 ## 4. Chaves do Redis
@@ -349,7 +352,7 @@ Gravação com `ON CONFLICT (event_id) DO NOTHING` (reentrega do Kafka não dupl
 |---|---|---|---|
 | `quote:current` | JSON da `Quote` | 30 s | cache compartilhado da cotação para telas (FR-017). **Nunca lido por compra ou venda.** |
 | `quote:last-known` | JSON da `Quote` | sem TTL | última cotação obtida com sucesso; fallback sinalizado como defasado (FR-018, FR-029) |
-| `login:failures:{sha256(email)}` | contador | 15 min a partir da 1ª falha | tentativas malsucedidas (FR-005) |
+| `login:failures:{sha256(email)}` | conjunto ordenado (um membro por falha, pontuação = instante no relógio do Redis) | 15 min a partir da falha mais recente | tentativas malsucedidas nos últimos 15 minutos, em janela deslizante: cada falha deixa de contar 15 min depois de ocorrer (FR-005) |
 | `login:blocked:{sha256(email)}` | marcador | 15 min | bloqueio temporário; expira sozinho |
 | `quote:live:slot` | id da réplica | 1 s (`SET NX PX 1000`) | vaga para chamar a fonte: limita o conjunto das réplicas a cerca de 1 chamada por segundo (research.md, R-12). **Não guarda preço.** |
 
@@ -361,8 +364,10 @@ Gravação com `ON CONFLICT (event_id) DO NOTHING` (reentrega do Kafka não dupl
 
 ## 5. Evento de notificação (Kafka)
 
-Tópico único: `notification.email.v1`. Chave da mensagem: `customerId` (preserva a ordem por
-cliente). Valor: JSON (kotlinx.serialization) com números como string decimal neutra.
+Tópico único: `notification.email.v1`. Chave da mensagem: `customerId` (mesma partição para os
+eventos do cliente; a ordem é preservada entre os eventos publicados por uma mesma réplica, mas não
+entre réplicas, que publicam lotes disjuntos em paralelo; ver `docs/adr/0003`). Valor: JSON
+(kotlinx.serialization) com números como string decimal neutra.
 
 | Campo | Tipo | Presença |
 |---|---|---|

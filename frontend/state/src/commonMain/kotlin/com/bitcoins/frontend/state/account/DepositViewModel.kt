@@ -10,6 +10,8 @@ import com.bitcoins.frontend.state.ScreenInput
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.frontend.state.isInconclusive
+import com.bitcoins.frontend.state.session.PendingOperation
+import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
 import com.bitcoins.shared.contracts.DepositResponse
@@ -20,8 +22,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 
 /** Depósito concluído, com os valores da resposta da API já formatados em pt-BR. */
 data class DepositConfirmation(
@@ -45,22 +45,19 @@ data class DepositUiState(
  * depositado e o novo saldo devolvidos por ela. Nenhum cálculo de saldo é feito aqui.
  *
  * Cada intenção de depósito tem uma chave de idempotência (FR-055; plan.md, Frontend). Sem resposta
- * conclusiva (falha de rede, resposta inesperada, operação em andamento) a chave é mantida, e a
- * repetição não deposita duas vezes; sucesso, recusa ou mudança do valor a descartam.
+ * conclusiva (falha de rede, resposta inesperada, operação em andamento) a chave fica guardada em
+ * [PendingRequests], fora do ciclo de vida da tela, e a repetição do mesmo valor, mesmo depois de
+ * sair da tela ou recarregar a página, não deposita duas vezes; sucesso ou recusa a descartam, e outro
+ * valor recebe chave nova.
  */
-@OptIn(ExperimentalUuidApi::class)
 class DepositViewModel(
     private val api: AccountApi,
-    private val newKey: () -> String = { Uuid.random().toString() },
+    private val pending: PendingRequests,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(DepositUiState())
     val state: StateFlow<DepositUiState> = mutableState.asStateFlow()
 
-    /** Chave do depósito pendente de resposta conclusiva; `null` quando o próximo envio é um pedido novo. */
-    private var pendingKey: String? = null
-
     fun onAmountChange(value: String) {
-        pendingKey = null
         mutableState.update { it.copy(amount = value, amountError = null, error = null, confirmation = null) }
     }
 
@@ -79,10 +76,10 @@ class DepositViewModel(
                 }
             }
         mutableState.value = current.copy(submitting = true, error = null, confirmation = null)
-        val key = pendingKey ?: newKey().also { pendingKey = it }
+        val key = pending.keyFor(PendingOperation.DEPOSIT, amount)
         viewModelScope.launch {
             val result = api.deposit(AmountRequest(amount), key)
-            if (!result.isInconclusive()) pendingKey = null
+            if (!result.isInconclusive()) pending.conclude(PendingOperation.DEPOSIT)
             mutableState.update { it.afterResponse(result) }
         }
     }

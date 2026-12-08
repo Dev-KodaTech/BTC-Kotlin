@@ -3,6 +3,8 @@ package com.bitcoins.infrastructure.identity
 import com.bitcoins.application.shared.DependencyUnavailable
 import com.bitcoins.domain.identity.PasswordHash
 import com.bitcoins.domain.shared.Outcome
+import org.springframework.security.crypto.argon2.Argon2PasswordEncoder
+import org.springframework.security.crypto.password.PasswordEncoder
 import java.time.Duration
 import java.util.concurrent.Semaphore
 import kotlin.test.Test
@@ -59,6 +61,27 @@ class Argon2PasswordHasherTest {
 
         permits.release()
         assertTrue(saturated.hash("senha-segura") is Outcome.Success)
+        assertEquals(1, permits.availablePermits())
+    }
+
+    @Test
+    fun `hash sem resultado vira indisponibilidade registrada, e nao excecao`() {
+        val argon2 = Argon2PasswordEncoder(16, 32, 1, 19456, 2)
+        val silent =
+            object : PasswordEncoder {
+                override fun encode(rawPassword: CharSequence?): String? =
+                    if (rawPassword == "senha-segura") null else argon2.encode(rawPassword)
+
+                override fun matches(
+                    rawPassword: CharSequence?,
+                    encodedPassword: String?,
+                ): Boolean = argon2.matches(rawPassword, encodedPassword)
+            }
+        val permits = Semaphore(1)
+
+        val result = Argon2PasswordHasher(permits, Duration.ofSeconds(1), silent).hash("senha-segura")
+
+        assertEquals(Outcome.Failure(DependencyUnavailable), result)
         assertEquals(1, permits.availablePermits())
     }
 

@@ -16,8 +16,13 @@ import org.springframework.security.oauth2.jwt.JwtEncoder
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver
 import org.springframework.security.web.AuthenticationEntryPoint
 import org.springframework.security.web.SecurityFilterChain
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher
+import org.springframework.security.web.util.matcher.OrRequestMatcher
+import org.springframework.security.web.util.matcher.RequestMatcher
 import java.time.Duration
 import java.util.Base64
 import javax.crypto.SecretKey
@@ -68,11 +73,11 @@ class SecurityConfig {
             .sessionManagement { it.sessionCreationPolicy(SessionCreationPolicy.STATELESS) }
             .authorizeHttpRequests {
                 it.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                it.requestMatchers(HttpMethod.POST, *PUBLIC_POST_ROUTES).permitAll()
-                it.requestMatchers(HttpMethod.GET, ApiRoutes.HEALTH).permitAll()
+                it.requestMatchers(publicRoutes).permitAll()
                 it.anyRequest().authenticated()
             }.oauth2ResourceServer {
                 it.jwt { }
+                it.bearerTokenResolver(ignoringPublicRoutes)
                 it.authenticationEntryPoint(entryPoint)
             }.exceptionHandling { it.authenticationEntryPoint(entryPoint) }
             .build()
@@ -80,8 +85,24 @@ class SecurityConfig {
     companion object {
         private const val MIN_SECRET_BYTES = 32
 
-        private val PUBLIC_POST_ROUTES =
-            arrayOf(ApiRoutes.BASE + ApiRoutes.CUSTOMERS, ApiRoutes.BASE + ApiRoutes.AUTH_LOGIN)
+        /** Rotas públicas do plano: cadastro, login e health. */
+        private val publicRoutes: RequestMatcher =
+            PathPatternRequestMatcher.withDefaults().let { routes ->
+                OrRequestMatcher(
+                    routes.matcher(HttpMethod.POST, ApiRoutes.BASE + ApiRoutes.CUSTOMERS),
+                    routes.matcher(HttpMethod.POST, ApiRoutes.BASE + ApiRoutes.AUTH_LOGIN),
+                    routes.matcher(HttpMethod.GET, ApiRoutes.HEALTH),
+                )
+            }
+
+        /**
+         * Nas rotas públicas o cabeçalho `Authorization` é ignorado: um token vencido ou inválido
+         * deixado pelo navegador não pode recusar o login nem o cadastro com 401 (FR-006).
+         */
+        private val ignoringPublicRoutes: BearerTokenResolver =
+            DefaultBearerTokenResolver().let { bearer ->
+                BearerTokenResolver { request -> if (publicRoutes.matches(request)) null else bearer.resolve(request) }
+            }
 
         /** Falha na inicialização se o segredo estiver ausente, não for Base64 ou tiver menos de 256 bits. */
         fun secretKeyFrom(secret: String): SecretKey {

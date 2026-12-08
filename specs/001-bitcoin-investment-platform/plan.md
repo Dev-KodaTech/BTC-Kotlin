@@ -246,7 +246,10 @@ por reinvestimento → insere `outbox_event` }.
 
 Compra e venda seguem o mesmo padrão de idempotência: a chave é procurada logo depois de travar a
 conta e gravada no fim da transação (data-model.md seção 2.9). Em compra e venda, um pedido
-repetido ainda consulta a cotação, que vem antes do lock, mas a resposta é a gravada e nada muda. A porta `IdempotencyStore<R>` fica em `application/shared`, com uma
+repetido ainda consulta a cotação, que vem antes do lock, mas a resposta é a gravada e nada muda. Se
+a fonte falhar, a transação ainda trava a conta e lê a chave: um pedido já efetivado devolve o
+resultado gravado, uma primeira execução ainda em andamento resulta em `OPERATION_IN_PROGRESS`, e
+só uma chave livre vira `QUOTE_UNAVAILABLE`. A porta `IdempotencyStore<R>` fica em `application/shared`, com uma
 implementação JPA por tipo de resultado; o resultado é gravado como JSON pela infraestrutura.
 O cabeçalho `Idempotency-Key` é validado no controller, depois da validação do corpo.
 
@@ -281,7 +284,8 @@ remove os eventos publicados há mais de 7 dias.
 ### Segurança e isolamento
 
 - Rotas públicas: `POST /api/v1/customers`, `POST /api/v1/auth/login`, `GET /api/health`. Todo o
-  resto exige JWT válido. `GET /api/health` é rota operacional, sem dados de cliente e fora de
+  resto exige JWT válido. Nas rotas públicas o cabeçalho `Authorization` é ignorado: um token
+  vencido ou inválido não as recusa com 401. `GET /api/health` é rota operacional, sem dados de cliente e fora de
   `/api/v1`; não é funcionalidade do cliente e por isso não entra em FR-006.
 - O `CustomerId` é resolvido do `sub` do JWT por um `HandlerMethodArgumentResolver` e passado aos
   casos de uso. Nenhum DTO de request e nenhuma rota contém identificador de cliente.
@@ -320,8 +324,10 @@ remove os eventos publicados há mais de 7 dias.
   desserialização vira resultado, nunca exceção para o ViewModel.
 - **Idempotência** (FR-055): o ViewModel de depósito, compra ou venda gera uma `Idempotency-Key`
   (UUID) ao enviar e a mantém enquanto o pedido não tiver resposta conclusiva: falha de rede,
-  resposta inesperada e `OPERATION_IN_PROGRESS` reenviam a mesma chave. Sucesso, recusa ou
-  mudança do valor descartam a chave; o próximo envio gera outra.
+  resposta inesperada e `OPERATION_IN_PROGRESS` reenviam a mesma chave. A chave pendente fica no
+  `sessionStorage` (`PendingRequests`), com o tipo e o valor do pedido, e não na tela: sair da tela,
+  voltar ou recarregar a página e repetir o mesmo pedido reenvia a mesma chave. Sucesso ou recusa
+  descartam a chave; um pedido com outro valor recebe chave nova.
 - **Composição**: manual no módulo `app`, sem biblioteca de injeção de dependência.
 
 ## Infraestrutura e CI/CD

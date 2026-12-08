@@ -394,6 +394,31 @@ class PurchaseApiTest : IntegrationTestBase() {
         assertEquals(1, purchaseEvents())
     }
 
+    @Test
+    fun `repeticao com a fonte fora do ar durante a primeira execucao responde 409, e nao 503, e depois o original`() {
+        val ana = customerWithBalance("ana@exemplo.com", "1000.00")
+
+        InFlightOperation(jdbc, transactionManager, ana.id, key, "PURCHASE", "500.00") {
+            api.purchase(ana, "500.00", key)
+        }.use { inFlight ->
+            source.available = false
+            redis.delete("quote:live:slot")
+            assertError(api.purchase(ana, "500.00", key), 409, ErrorCode.OPERATION_IN_PROGRESS)
+
+            val first = inFlight.finish()
+            redis.delete("quote:live:slot")
+            val after = api.purchase(ana, "500.00", key)
+
+            assertEquals(201, first.response.status, first.body())
+            assertEquals(201, after.response.status, after.body())
+            assertEquals("true", after.response.getHeader(ApiHeaders.IDEMPOTENT_REPLAYED))
+            assertEquals(first.body(), after.body())
+        }
+        assertEquals("500.00", balanceOf(ana))
+        assertEquals(1, count("investment"))
+        assertEquals(1, purchaseEvents())
+    }
+
     private fun customerWithBalance(
         email: String,
         balance: String,

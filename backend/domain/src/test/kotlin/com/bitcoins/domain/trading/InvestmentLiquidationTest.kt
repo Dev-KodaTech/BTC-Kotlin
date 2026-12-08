@@ -234,6 +234,33 @@ class InvestmentLiquidationTest {
     }
 
     @Test
+    fun `investimento que vale exatamente o restante e vendido inteiro e o seguinte nao e tocado`() {
+        val i1 = open(1, "2026-01-01T12:00:00Z", quantity = "0.00100000", price = "400000.00")
+        val i2 = open(2, "2026-01-02T12:00:00Z", quantity = "0.00100000", price = "450000.00")
+        val i3 = open(3, "2026-01-03T12:00:00Z", quantity = "0.00100000", price = "450000.00")
+
+        val liquidation = liquidate(listOf(i1, i2, i3), requested = "1000.00", buy = "500000.00")
+
+        assertEquals(listOf(i1.id, i2.id), liquidation.liquidated.map { it.id })
+        assertEquals(listOf(btc("0.00100000"), btc("0.00100000")), liquidation.redemptions.map { it.soldQuantity })
+        assertNull(liquidation.reinvestment)
+        assertEquals(0, reinvestmentIds)
+    }
+
+    @Test
+    fun `parcela que nao cabe sempre deixa sobra positiva, ainda que de 1 satoshi`() {
+        // Vale floor2(0,00100001 × 500.000) = 500,00 e o pedido é 499,99: vende 0,00099998 e sobra 0,00000003.
+        val only = open(1, "2026-01-01T12:00:00Z", quantity = "0.00100001", price = "500000.00")
+
+        val liquidation = liquidate(listOf(only), requested = "499.99", buy = "500000.00")
+
+        assertEquals(btc("0.00099998"), liquidation.soldQuantity)
+        val reinvested = assertIs<Reinvestment>(liquidation.reinvestment).investment
+        assertEquals(btc("0.00000003"), reinvested.quantity)
+        assertEquals(only.quantity, liquidation.soldQuantity + reinvested.quantity)
+    }
+
+    @Test
     fun `posicao vazia recusa qualquer valor com AmountExceedsPosition`() {
         assertEquals(
             Outcome.Failure(AmountExceedsPosition),

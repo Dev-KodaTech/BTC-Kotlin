@@ -3,7 +3,9 @@ package com.bitcoins.frontend.state.account
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.identity.MemorySessionStorage
 import com.bitcoins.frontend.state.identity.apiError
+import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
@@ -25,12 +27,14 @@ import kotlin.test.assertTrue
 class DepositViewModelTest {
     private val api = FakeAccountApi()
     private var generatedKeys = 0
+    private val storage = MemorySessionStorage()
+    private val pending = PendingRequests(storage) { "chave-${generatedKeys++}" }
     private lateinit var viewModel: DepositViewModel
 
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = DepositViewModel(api) { "chave-${generatedKeys++}" }
+        viewModel = DepositViewModel(api, pending)
     }
 
     @AfterTest
@@ -247,6 +251,40 @@ class DepositViewModelTest {
             viewModel.submit()
 
             assertEquals(listOf("chave-0", "chave-1", "chave-2", "chave-3"), api.depositKeys)
+        }
+
+    @Test
+    fun erasingAndRetypingTheSameAmountKeepsThePendingKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            api.depositResult = ApiResult.NetworkFailure
+            viewModel.submit()
+
+            viewModel.onAmountChange("")
+            viewModel.onAmountChange("100,00")
+            api.depositResult = ApiResult.Success(FakeAccountApi.deposit)
+            viewModel.submit()
+
+            assertEquals(listOf("chave-0", "chave-0"), api.depositKeys)
+        }
+
+    @Test
+    fun thePendingKeySurvivesLeavingTheScreenOrReloadingThePage() =
+        runTest {
+            viewModel.onAmountChange("100")
+            api.depositResult = ApiResult.NetworkFailure
+            viewModel.submit()
+
+            // Nova tela (voltar ao início, recarregar a página): outro ViewModel, o mesmo armazenamento da sessão.
+            val again = DepositViewModel(api, PendingRequests(storage) { "chave-${generatedKeys++}" })
+            again.onAmountChange("100")
+            api.depositResult = ApiResult.Success(FakeAccountApi.deposit)
+            again.submit()
+            val afterSuccess = DepositViewModel(api, PendingRequests(storage) { "chave-${generatedKeys++}" })
+            afterSuccess.onAmountChange("100")
+            afterSuccess.submit()
+
+            assertEquals(listOf("chave-0", "chave-0", "chave-1"), api.depositKeys)
         }
 
     @Test

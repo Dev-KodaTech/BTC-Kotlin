@@ -72,6 +72,17 @@ class RegisterCustomerTest {
     }
 
     @Test
+    fun `nome invalido e recusado com a causa mesmo com o hash indisponivel`() {
+        hasher.unavailable = true
+
+        assertEquals(Outcome.Failure(RegisterCustomerError.NameRequired), registerCustomer(ana.copy(name = "")))
+        assertEquals(
+            Outcome.Failure(RegisterCustomerError.NameTooLong),
+            registerCustomer(ana.copy(name = "a".repeat(Customer.NAME_MAX_LENGTH + 1))),
+        )
+    }
+
+    @Test
     fun `email invalido e recusado sem calcular hash`() {
         hasher.unavailable = true
 

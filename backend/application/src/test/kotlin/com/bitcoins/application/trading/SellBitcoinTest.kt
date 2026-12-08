@@ -250,12 +250,14 @@ class SellBitcoinTest {
     }
 
     @Test
-    fun `cenario 5 - fonte indisponivel recusa com QuoteUnavailable sem abrir transacao`() {
+    fun `cenario 5 - fonte indisponivel recusa com QuoteUnavailable e desfaz a transacao de leitura da chave`() {
         source.enqueue(Outcome.Failure(QuoteUnavailable))
 
         assertEquals(Outcome.Failure(SaleError.QuoteUnavailable), sell(command(ana, "500.00")))
         assertNothingChanged()
-        assertEquals(0, transactions.commits + transactions.rollbacks)
+        // A transação só travou a conta para ler a chave (FR-055) e foi desfeita.
+        assertEquals(0, transactions.commits)
+        assertEquals(1, transactions.rollbacks)
     }
 
     @Test
@@ -428,6 +430,31 @@ class SellBitcoinTest {
             sell(command(ana, "500.00", key = IdempotencyKey(UUID.randomUUID()))),
         )
         assertEquals(money("600.00"), accounts.accounts.getValue(ana.id).balance)
+    }
+
+    @Test
+    fun `com a fonte fora do ar, a trava da conta esgotada responde OperationInProgress`() {
+        source.enqueue(Outcome.Failure(QuoteUnavailable))
+        accounts.lockTimeout = true
+
+        assertEquals(Outcome.Failure(SaleError.OperationInProgress), sell(command(ana, "750.00")))
+        assertEquals(listOf(true), accounts.lockedInTransaction)
+    }
+
+    @Test
+    fun `com a fonte fora do ar, a repeticao espera a primeira execucao em andamento e devolve o resultado dela`() {
+        source.enqueue(Outcome.Success(liveQuote))
+        val first = (sell(command(ana, "750.00")) as Outcome.Success).value
+        // A primeira execução só confirma a chave enquanto a repetição espera pela trava da conta.
+        val confirmed = keys.stored.toMap()
+        keys.stored.clear()
+        accounts.onLock = { keys.stored.putAll(confirmed) }
+        source.enqueue(Outcome.Failure(QuoteUnavailable))
+
+        val again = sell(command(ana, "750.00", otherOperation))
+
+        assertEquals(Outcome.Success(first.copy(replayed = true)), again)
+        assertEquals(1, events.events.size)
     }
 
     @Test

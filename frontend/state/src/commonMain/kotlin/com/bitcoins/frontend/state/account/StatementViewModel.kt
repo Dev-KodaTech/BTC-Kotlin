@@ -72,6 +72,9 @@ data class StatementUiState(
 
     val hasNext: Boolean get() = page + 1 < totalPages
 
+    /** Total de movimentações do período em pt-BR: `"1.234 movimentação(ões)"` (FR-054). */
+    val totalItemsDescription: String get() = "${BrFormat.count(totalItems)} movimentação(ões)"
+
     /** `"Página 2 de 3"`; `null` sem itens. */
     val pageDescription: String? get() = if (totalPages > 0) "Página ${page + 1} de $totalPages" else null
 

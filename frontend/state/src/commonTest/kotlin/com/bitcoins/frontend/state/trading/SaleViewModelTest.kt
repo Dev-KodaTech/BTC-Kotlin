@@ -6,7 +6,9 @@ import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.FakeAccountApi
 import com.bitcoins.frontend.state.home.FakeQuotationApi
 import com.bitcoins.frontend.state.home.QuoteUiState
+import com.bitcoins.frontend.state.identity.MemorySessionStorage
 import com.bitcoins.frontend.state.identity.apiError
+import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
@@ -21,7 +23,6 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -31,12 +32,14 @@ class SaleViewModelTest {
     private val accounts = FakeAccountApi()
     private val quotes = FakeQuotationApi()
     private var generatedKeys = 0
+    private val storage = MemorySessionStorage()
+    private val pending = PendingRequests(storage) { "chave-${generatedKeys++}" }
     private lateinit var viewModel: SaleViewModel
 
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = SaleViewModel(trading, accounts, quotes) { "chave-${generatedKeys++}" }
+        viewModel = SaleViewModel(trading, accounts, quotes, pending)
     }
 
     @AfterTest
@@ -99,7 +102,6 @@ class SaleViewModelTest {
                 SaleConfirmation(
                     requestedAmount = "R$ 750,00",
                     redeemedAmount = "R$ 749,98",
-                    redeemedLessThanRequested = true,
                     btcQuantitySold = "0,00150000 BTC",
                     price = "R$ 499.999,99",
                     balance = "R$ 1.984,54",
@@ -137,7 +139,8 @@ class SaleViewModelTest {
             viewModel.submit()
 
             val confirmation = viewModel.state.value.confirmation!!
-            assertFalse(confirmation.redeemedLessThanRequested)
+            assertEquals("R$ 500,00", confirmation.requestedAmount)
+            assertEquals("R$ 500,00", confirmation.redeemedAmount)
             assertEquals(1, confirmation.liquidatedInvestments)
             assertNull(confirmation.reinvestment)
         }
@@ -277,6 +280,23 @@ class SaleViewModelTest {
             viewModel.submit()
 
             assertEquals(listOf("chave-0", "chave-1"), trading.saleKeys)
+        }
+
+    @Test
+    fun thePendingKeySurvivesLeavingTheScreenOrReloadingThePage() =
+        runTest {
+            viewModel.onAmountChange("100")
+            trading.saleResult = ApiResult.NetworkFailure
+            viewModel.submit()
+
+            // Nova tela (voltar ao início, recarregar a página): outro ViewModel, o mesmo armazenamento da sessão.
+            val again =
+                SaleViewModel(trading, accounts, quotes, PendingRequests(storage) { "chave-${generatedKeys++}" })
+            again.onAmountChange("100,00")
+            trading.saleResult = ApiResult.Success(FakeTradingApi.sale)
+            again.submit()
+
+            assertEquals(listOf("chave-0", "chave-0"), trading.saleKeys)
         }
 
     @Test

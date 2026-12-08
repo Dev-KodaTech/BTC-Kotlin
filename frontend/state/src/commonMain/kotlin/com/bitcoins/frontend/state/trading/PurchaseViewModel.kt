@@ -13,6 +13,8 @@ import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.frontend.state.home.QuoteUiState
 import com.bitcoins.frontend.state.isInconclusive
+import com.bitcoins.frontend.state.session.PendingOperation
+import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
 import com.bitcoins.shared.contracts.ErrorResponse
@@ -23,8 +25,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
 
 /** Compra concluída, com os valores da resposta da API já formatados em pt-BR. */
 data class PurchaseConfirmation(
@@ -57,21 +57,19 @@ data class PurchaseUiState(
  * momento, que só o backend conhece (plan.md, Sem estimativa).
  *
  * Cada intenção de compra tem uma chave de idempotência (FR-055; plan.md, Frontend). Sem resposta
- * conclusiva (falha de rede, resposta inesperada, operação em andamento) a chave é mantida, e a
- * repetição não compra duas vezes; sucesso, recusa ou mudança do valor a descartam.
+ * conclusiva (falha de rede, resposta inesperada, operação em andamento) a chave fica guardada em
+ * [PendingRequests], fora do ciclo de vida da tela, e a repetição do mesmo valor, mesmo depois de
+ * sair da tela ou recarregar a página, não compra duas vezes; sucesso ou recusa a descartam, e outro
+ * valor recebe chave nova.
  */
-@OptIn(ExperimentalUuidApi::class)
 class PurchaseViewModel(
     private val tradingApi: TradingApi,
     private val accountApi: AccountApi,
     private val quotationApi: QuotationApi,
-    private val newKey: () -> String = { Uuid.random().toString() },
+    private val pending: PendingRequests,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(PurchaseUiState())
     val state: StateFlow<PurchaseUiState> = mutableState.asStateFlow()
-
-    /** Chave da compra pendente de resposta conclusiva; `null` quando o próximo envio é um pedido novo. */
-    private var pendingKey: String? = null
 
     /** Lê o saldo e a cotação atual; a tela pede cada vez que é exibida. */
     fun refresh() {
@@ -80,7 +78,6 @@ class PurchaseViewModel(
     }
 
     fun onAmountChange(value: String) {
-        pendingKey = null
         mutableState.update { it.copy(amount = value, amountError = null, error = null, confirmation = null) }
     }
 
@@ -99,10 +96,10 @@ class PurchaseViewModel(
                 }
             }
         mutableState.value = current.copy(submitting = true, error = null, confirmation = null)
-        val key = pendingKey ?: newKey().also { pendingKey = it }
+        val key = pending.keyFor(PendingOperation.PURCHASE, amount)
         viewModelScope.launch {
             val result = tradingApi.purchase(AmountRequest(amount), key)
-            if (!result.isInconclusive()) pendingKey = null
+            if (!result.isInconclusive()) pending.conclude(PendingOperation.PURCHASE)
             mutableState.update { it.afterResponse(result) }
         }
     }
