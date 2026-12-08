@@ -325,9 +325,10 @@ remove os eventos publicados há mais de 7 dias.
 - **Idempotência** (FR-055): o ViewModel de depósito, compra ou venda gera uma `Idempotency-Key`
   (UUID) ao enviar e a mantém enquanto o pedido não tiver resposta conclusiva: falha de rede,
   resposta inesperada e `OPERATION_IN_PROGRESS` reenviam a mesma chave. A chave pendente fica no
-  `sessionStorage` (`PendingRequests`), com o tipo e o valor do pedido, e não na tela: sair da tela,
-  voltar ou recarregar a página e repetir o mesmo pedido reenvia a mesma chave. Sucesso ou recusa
-  descartam a chave; um pedido com outro valor recebe chave nova.
+  `sessionStorage` (`PendingRequests`), com o cliente (email do login, normalizado), o tipo e o valor
+  do pedido, e não na tela: sair da tela, voltar ou recarregar a página e repetir o mesmo pedido
+  reenvia a mesma chave. Outro cliente que entre na mesma aba nunca usa nem descarta essa chave, e o
+  "Sair" não a apaga. Sucesso ou recusa descartam a chave; um pedido com outro valor recebe chave nova.
 - **Composição**: manual no módulo `app`, sem biblioteca de injeção de dependência.
 
 ## Infraestrutura e CI/CD

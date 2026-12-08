@@ -33,7 +33,8 @@ class PurchaseViewModelTest {
     private val quotes = FakeQuotationApi()
     private var generatedKeys = 0
     private val storage = MemorySessionStorage()
-    private val pending = PendingRequests(storage) { "chave-${generatedKeys++}" }
+    private var customer: String? = "ana@exemplo.com"
+    private val pending = PendingRequests(storage, { customer }) { "chave-${generatedKeys++}" }
     private lateinit var viewModel: PurchaseViewModel
 
     @BeforeTest
@@ -260,12 +261,41 @@ class PurchaseViewModelTest {
 
             // Nova tela (voltar ao início, recarregar a página): outro ViewModel, o mesmo armazenamento da sessão.
             val again =
-                PurchaseViewModel(trading, accounts, quotes, PendingRequests(storage) { "chave-${generatedKeys++}" })
+                PurchaseViewModel(
+                    trading,
+                    accounts,
+                    quotes,
+                    PendingRequests(storage, { customer }) { "chave-${generatedKeys++}" },
+                )
             again.onAmountChange("100,00")
             trading.purchaseResult = ApiResult.Success(FakeTradingApi.purchase)
             again.submit()
 
             assertEquals(listOf("chave-0", "chave-0"), trading.purchaseKeys)
+        }
+
+    @Test
+    fun anotherCustomerInTheSameTabDoesNotTakeThePendingKey() =
+        runTest {
+            // A compra de R$ 100,00 de Ana fica sem resposta conclusiva; Ana sai e Bruno entra na mesma aba
+            // e compra R$ 100,00 com chave própria. Ao entrar de novo, Ana repete o pedido com a chave
+            // original, e a operação não é feita duas vezes (FR-055).
+            viewModel.onAmountChange("100")
+            trading.purchaseResult = ApiResult.NetworkFailure
+            viewModel.submit()
+
+            customer = "bruno@exemplo.com"
+            val bruno = PurchaseViewModel(trading, accounts, quotes, pending)
+            bruno.onAmountChange("100")
+            trading.purchaseResult = ApiResult.Success(FakeTradingApi.purchase)
+            bruno.submit()
+
+            customer = "ana@exemplo.com"
+            val ana = PurchaseViewModel(trading, accounts, quotes, pending)
+            ana.onAmountChange("100")
+            ana.submit()
+
+            assertEquals(listOf("chave-0", "chave-1", "chave-0"), trading.purchaseKeys)
         }
 
     @Test

@@ -98,8 +98,8 @@ class PurchaseViewModel(
         mutableState.value = current.copy(submitting = true, error = null, confirmation = null)
         val key = pending.keyFor(PendingOperation.PURCHASE, amount)
         viewModelScope.launch {
-            val result = tradingApi.purchase(AmountRequest(amount), key)
-            if (!result.isInconclusive()) pending.conclude(PendingOperation.PURCHASE, amount)
+            val result = tradingApi.purchase(AmountRequest(amount), key.value)
+            if (!result.isInconclusive()) pending.conclude(key)
             mutableState.update { it.afterResponse(result) }
         }
     }

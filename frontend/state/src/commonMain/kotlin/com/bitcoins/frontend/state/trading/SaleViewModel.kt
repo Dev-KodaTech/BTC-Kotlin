@@ -114,8 +114,8 @@ class SaleViewModel(
         mutableState.value = current.copy(submitting = true, error = null, confirmation = null)
         val key = pending.keyFor(PendingOperation.SALE, amount)
         viewModelScope.launch {
-            val result = tradingApi.sell(AmountRequest(amount), key)
-            if (!result.isInconclusive()) pending.conclude(PendingOperation.SALE, amount)
+            val result = tradingApi.sell(AmountRequest(amount), key.value)
+            if (!result.isInconclusive()) pending.conclude(key)
             mutableState.update { it.afterResponse(result) }
         }
     }

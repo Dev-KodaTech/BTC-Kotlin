@@ -44,18 +44,18 @@ class SessionStoreTest {
     fun startedSessionIsActiveAndPersisted() {
         val store = store()
 
-        store.start(token = "jwt", expiresAt = expiresAt, customerName = "Ana")
+        store.start(token = "jwt", expiresAt = expiresAt, customerName = "Ana", email = " Ana@Exemplo.com ")
 
-        assertEquals(SessionState.Active("jwt", expiresAt, "Ana"), store.state.value)
+        assertEquals(SessionState.Active("jwt", expiresAt, "Ana", "ana@exemplo.com"), store.state.value)
         assertEquals("jwt", store.currentToken())
         // Sobrevive a recarregar a página: uma nova instância lê do sessionStorage (R-16 D-10).
-        assertEquals(SessionState.Active("jwt", expiresAt, "Ana"), store().state.value)
+        assertEquals(SessionState.Active("jwt", expiresAt, "Ana", "ana@exemplo.com"), store().state.value)
     }
 
     @Test
     fun tokenPastItsExpirationExpiresTheSessionLocally() {
         val store = store()
-        store.start("jwt", expiresAt, "Ana")
+        store.start("jwt", expiresAt, "Ana", "ana@exemplo.com")
 
         now = expiresAt + 1.minutes
 
@@ -68,7 +68,7 @@ class SessionStoreTest {
     fun storedSessionAlreadyExpiredIsRestoredAsExpired() {
         // Recarregar a página depois da expiração leva ao login com "Sua sessão expirou" (spec.md,
         // Edge Cases: token expirado no meio de uma sessão), e o token vencido não é mais usado.
-        store().start("jwt", expiresAt, "Ana")
+        store().start("jwt", expiresAt, "Ana", "ana@exemplo.com")
         now = expiresAt
 
         val restored = store()
@@ -81,7 +81,7 @@ class SessionStoreTest {
     @Test
     fun expireMarksTheSessionAsExpiredAndClearsStorage() {
         val store = store()
-        store.start("jwt", expiresAt, "Ana")
+        store.start("jwt", expiresAt, "Ana", "ana@exemplo.com")
 
         store.expire()
 
@@ -102,7 +102,7 @@ class SessionStoreTest {
     @Test
     fun logoutReturnsToAnonymous() {
         val store = store()
-        store.start("jwt", expiresAt, "Ana")
+        store.start("jwt", expiresAt, "Ana", "ana@exemplo.com")
 
         store.logout()
 
@@ -111,9 +111,61 @@ class SessionStoreTest {
     }
 
     @Test
+    fun theSessionKnowsTheNormalizedEmailOfItsCustomer() {
+        // Identifica o cliente nas chaves pendentes: "Ana@Exemplo.com" e "ana@exemplo.com" são o mesmo.
+        val store = store()
+        assertNull(store.customerEmail())
+
+        store.start("jwt", expiresAt, "Ana", " Ana@Exemplo.com ")
+
+        assertEquals("ana@exemplo.com", store.customerEmail())
+        assertEquals("ana@exemplo.com", store().customerEmail())
+        store.logout()
+        assertNull(store.customerEmail())
+    }
+
+    @Test
+    fun logoutKeepsThePendingKeysForTheSameCustomerToRetry() {
+        // "Sair" apaga só a sessão: a chave pendente de Ana continua guardada e volta a valer quando ela
+        // entrar de novo (FR-055).
+        val store = store()
+        store.start("jwt", expiresAt, "Ana", "ana@exemplo.com")
+        val pending = PendingRequests(storage, store::customerEmail) { "chave-1" }
+        val key = pending.keyFor(PendingOperation.DEPOSIT, "100.00")
+
+        store.logout()
+        store.start("jwt-2", expiresAt, "Ana", "ANA@exemplo.com")
+
+        assertEquals(
+            key.value,
+            PendingRequests(storage, store::customerEmail) {
+                "chave-2"
+            }.keyFor(PendingOperation.DEPOSIT, "100").value,
+        )
+    }
+
+    @Test
     fun corruptedStorageIsIgnored() {
         storage.values +=
-            mapOf("session.token" to "jwt", "session.expiresAt" to "ontem", "session.customerName" to "Ana")
+            mapOf(
+                "session.token" to "jwt",
+                "session.expiresAt" to "ontem",
+                "session.customerName" to "Ana",
+                "session.customerEmail" to "ana@exemplo.com",
+            )
+
+        assertEquals(SessionState.Anonymous, store().state.value)
+    }
+
+    @Test
+    fun storedSessionWithoutTheCustomerEmailIsIgnored() {
+        // Sessão gravada por uma versão anterior, sem o email: o cliente entra de novo.
+        storage.values +=
+            mapOf(
+                "session.token" to "jwt",
+                "session.expiresAt" to expiresAt.toString(),
+                "session.customerName" to "Ana",
+            )
 
         assertEquals(SessionState.Anonymous, store().state.value)
     }

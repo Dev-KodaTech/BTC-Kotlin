@@ -63,15 +63,19 @@ class LoginViewModel(
         mutableState.value = checked.copy(submitting = true)
         viewModelScope.launch {
             val result = api.login(LoginRequest(current.email, current.password))
-            mutableState.update { it.afterResponse(result) }
+            mutableState.update { it.afterResponse(result, current.email) }
         }
     }
 
-    private fun LoginUiState.afterResponse(result: ApiResult<LoginResponse>): LoginUiState {
+    /** [email] é o do pedido enviado, que identifica o cliente da sessão iniciada. */
+    private fun LoginUiState.afterResponse(
+        result: ApiResult<LoginResponse>,
+        email: String,
+    ): LoginUiState {
         val done = copy(submitting = false)
         return when (result) {
             is ApiResult.Success -> {
-                done.startSession(result.value)
+                done.startSession(result.value, email)
             }
 
             is ApiResult.ApiFailure -> {
@@ -84,11 +88,14 @@ class LoginViewModel(
         }
     }
 
-    private fun LoginUiState.startSession(response: LoginResponse): LoginUiState {
+    private fun LoginUiState.startSession(
+        response: LoginResponse,
+        email: String,
+    ): LoginUiState {
         val expiresAt =
             Instant.parseOrNull(response.expiresAt)
                 ?: return copy(error = UiMessages.UNEXPECTED_RESPONSE)
-        sessionStore.start(response.accessToken, expiresAt, response.customerName)
+        sessionStore.start(response.accessToken, expiresAt, response.customerName, email)
         return copy(password = "")
     }
 

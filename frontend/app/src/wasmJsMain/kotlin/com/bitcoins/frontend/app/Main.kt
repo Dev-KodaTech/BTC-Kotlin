@@ -27,7 +27,7 @@ fun main() {
     val dependencies =
         AppDependencies(
             sessionStore = sessionStore,
-            pendingRequests = PendingRequests(browserStorage) { Uuid.random().toString() },
+            pendingRequests = PendingRequests(browserStorage, sessionStore::customerEmail) { Uuid.random().toString() },
             identityApi = HttpIdentityApi(apiClient),
             accountApi = HttpAccountApi(apiClient),
             quotationApi = HttpQuotationApi(apiClient),

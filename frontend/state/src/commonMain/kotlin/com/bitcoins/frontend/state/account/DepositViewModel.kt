@@ -78,8 +78,8 @@ class DepositViewModel(
         mutableState.value = current.copy(submitting = true, error = null, confirmation = null)
         val key = pending.keyFor(PendingOperation.DEPOSIT, amount)
         viewModelScope.launch {
-            val result = api.deposit(AmountRequest(amount), key)
-            if (!result.isInconclusive()) pending.conclude(PendingOperation.DEPOSIT, amount)
+            val result = api.deposit(AmountRequest(amount), key.value)
+            if (!result.isInconclusive()) pending.conclude(key)
             mutableState.update { it.afterResponse(result) }
         }
     }

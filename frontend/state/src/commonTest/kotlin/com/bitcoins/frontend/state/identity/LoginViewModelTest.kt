@@ -54,10 +54,22 @@ class LoginViewModelTest {
 
             assertEquals(listOf(LoginRequest("ana@exemplo.com", "senha-segura")), api.loginRequests)
             assertEquals(
-                SessionState.Active("jwt", Instant.parse("2026-12-07T19:30:00Z"), "Ana Souza"),
+                SessionState.Active("jwt", Instant.parse("2026-12-07T19:30:00Z"), "Ana Souza", "ana@exemplo.com"),
                 sessionStore.state.value,
             )
             assertNull(viewModel.state.value.error)
+        }
+
+    @Test
+    fun theSessionIdentifiesTheCustomerByTheEmailSentInTheLogin() =
+        runTest {
+            // O email identifica o cliente nas chaves de idempotência pendentes (FR-055).
+            fill(email = " Ana@Exemplo.com ")
+
+            viewModel.submit()
+            viewModel.onEmailChange("outro@exemplo.com")
+
+            assertEquals("ana@exemplo.com", sessionStore.customerEmail())
         }
 
     @Test
