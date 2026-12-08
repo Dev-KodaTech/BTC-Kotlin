@@ -79,6 +79,8 @@ class QuoteHistoryViewModelTest {
             )
             assertEquals(263000.00, chart.minPrice)
             assertEquals(264100.00, chart.maxPrice)
+            assertEquals("R$ 263.000,00", chart.minPriceLabel)
+            assertEquals("R$ 264.100,00", chart.maxPriceLabel)
             assertEquals(10, chart.spanMinutes)
         }
 

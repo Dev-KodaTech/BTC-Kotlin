@@ -4,22 +4,17 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,14 +35,12 @@ import com.bitcoins.frontend.state.home.QuoteUiState
 // Partes comuns das telas de depósito, compra e venda: cabeçalho, formulário num cartão e, ao lado
 // (ou abaixo, em tela estreita), os cartões de referência.
 
-private const val TWO_COLUMN_BREAKPOINT = 760
-private const val MAX_CONTENT_WIDTH = 920
 private const val ASIDE_WIDTH = 300
 private const val QUICK_AMOUNT_MIN_HEIGHT = 44
 
 /**
  * Tela de operação: título, subtítulo, [notices] (erros, confirmação, avisos) e duas colunas, com
- * [form] num cartão e [aside] ao lado. Abaixo de [TWO_COLUMN_BREAKPOINT] as colunas empilham.
+ * [form] num cartão e [aside] ao lado. Abaixo de [WIDE_PAGE_BREAKPOINT] as colunas empilham.
  */
 @Composable
 internal fun OperationLayout(
@@ -58,53 +51,21 @@ internal fun OperationLayout(
     notices: @Composable ColumnScope.() -> Unit = {},
     form: @Composable ColumnScope.() -> Unit,
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val wide = maxWidth >= TWO_COLUMN_BREAKPOINT.dp
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(if (wide) 32.dp else 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Column(
-                modifier = Modifier.widthIn(max = MAX_CONTENT_WIDTH.dp).fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
+    PageLayout(title = title, modifier = modifier, subtitle = subtitle) { wide ->
+        notices()
+        if (wide) {
+            Row(
+                modifier = Modifier.padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    OperationHeader(title = title, subtitle = subtitle)
-                    notices()
-                }
-                if (wide) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.Top) {
-                        FormCard(content = form, modifier = Modifier.weight(1f))
-                        AsideColumn(content = aside, modifier = Modifier.width(ASIDE_WIDTH.dp))
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        FormCard(content = form)
-                        AsideColumn(content = aside)
-                    }
-                }
+                FormCard(modifier = Modifier.weight(1f), content = form)
+                AsideColumn(modifier = Modifier.width(ASIDE_WIDTH.dp), content = aside)
             }
+        } else {
+            FormCard(content = form)
+            AsideColumn(content = aside)
         }
-    }
-}
-
-@Composable
-private fun OperationHeader(
-    title: String,
-    subtitle: String,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineMedium)
-        Text(
-            subtitle,
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

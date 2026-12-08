@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.bitcoins.frontend.core.theme.BitcoinsAccents
+import com.bitcoins.frontend.core.theme.tabular
 import com.bitcoins.frontend.state.quotation.QuoteChart
 import com.bitcoins.frontend.state.quotation.QuoteChartPoint
 
@@ -33,26 +34,61 @@ internal fun QuoteDotChart(
     chart: QuoteChart,
     modifier: Modifier = Modifier,
     height: Dp = DEFAULT_CHART_HEIGHT.dp,
+    timeRange: QuoteChartTimeRange? = null,
 ) {
     val buyColor = MaterialTheme.colorScheme.primary
     val gridColor = MaterialTheme.colorScheme.outlineVariant
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Canvas(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(height)
-                    .semantics { contentDescription = "Gráfico de pontos dos preços de compra e de venda coletados" },
-        ) {
-            drawGrid(gridColor)
-            drawSeries(chart, buyColor) { it.buyPrice }
-            drawSeries(chart, SELL_COLOR) { it.sellPrice }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (timeRange != null) AxisLabel("Máxima ${chart.maxPriceLabel}")
+            Canvas(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(height)
+                        .semantics {
+                            contentDescription = "Gráfico de pontos dos preços de compra e de venda coletados"
+                        },
+            ) {
+                drawGrid(gridColor)
+                drawSeries(chart, buyColor) { it.buyPrice }
+                drawSeries(chart, SELL_COLOR) { it.sellPrice }
+            }
+            if (timeRange != null) {
+                AxisLabel("Mínima ${chart.minPriceLabel}")
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    AxisLabel(timeRange.start)
+                    AxisLabel(timeRange.end)
+                }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             LegendEntry("Compra (fonte compra)", buyColor)
             LegendEntry("Venda (fonte vende)", SELL_COLOR)
         }
     }
+}
+
+/**
+ * Extremos do eixo do tempo, já formatados: a marca do primeiro e a do último ponto. Informado, o
+ * gráfico mostra também a máxima (linha de cima) e a mínima (linha de baixo) do período.
+ */
+internal class QuoteChartTimeRange(
+    val start: String,
+    val end: String,
+)
+
+@Composable
+private fun AxisLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall.tabular(),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier,
+    )
 }
 
 @Composable

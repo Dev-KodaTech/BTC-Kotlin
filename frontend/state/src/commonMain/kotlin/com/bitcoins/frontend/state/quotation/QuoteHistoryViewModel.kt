@@ -37,12 +37,15 @@ data class QuoteChartPoint(
  * Gráfico de pontos do histórico: os pontos na ordem devolvida pela API, cada um posicionado pela
  * distância da sua marca à primeira. Os pontos não são ligados por linha, e nenhum ponto é criado
  * para uma marca sem coleta (FR-045); a tabela mostra exatamente os pontos recebidos.
+ * [minPriceLabel] e [maxPriceLabel] são o menor e o maior preço do período, já formatados.
  */
 data class QuoteChart(
     val points: List<QuoteChartPoint> = emptyList(),
     val spanMinutes: Int = 0,
     val minPrice: Double = 0.0,
     val maxPrice: Double = 0.0,
+    val minPriceLabel: String = "",
+    val maxPriceLabel: String = "",
 )
 
 /**
@@ -130,6 +133,8 @@ class QuoteHistoryViewModel(
         val readings = points.map { it.read() }
         if (readings.any { it == null }) return null
         val chartPoints = readings.filterNotNull().let { read -> read.map { it.relativeTo(read.first()) } }
+        // Os extremos são exibidos com o texto da API, sem passar pelo `Double` do desenho.
+        val prices = points.flatMap { listOf(it.buyPrice, it.sellPrice) }
         return if (chartPoints.isEmpty()) {
             QuoteChart()
         } else {
@@ -138,6 +143,8 @@ class QuoteHistoryViewModel(
                 spanMinutes = chartPoints.last().minuteOffset,
                 minPrice = chartPoints.minOf { minOf(it.buyPrice, it.sellPrice) },
                 maxPrice = chartPoints.maxOf { maxOf(it.buyPrice, it.sellPrice) },
+                minPriceLabel = BrFormat.reais(prices.minBy { it.toDouble() }),
+                maxPriceLabel = BrFormat.reais(prices.maxBy { it.toDouble() }),
             )
         }
     }

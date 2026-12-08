@@ -48,6 +48,8 @@ object BitcoinsShapes {
 /** Cores de apoio fora do esquema Material: a venda usa o laranja do gráfico de cotações. */
 object BitcoinsAccents {
     val sell = Color(0xFFB4561F)
+    val sellContainer = Color(0xFFFBE4D5)
+    val onSellContainer = Color(0xFF6B2F0C)
 }
 
 private val MaterialShapes =

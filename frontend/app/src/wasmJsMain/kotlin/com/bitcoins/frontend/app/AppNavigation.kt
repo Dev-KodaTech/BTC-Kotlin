@@ -226,27 +226,21 @@ private fun NavGraphBuilder.customerArea(
     composable<PositionRoute> {
         PositionScreen(
             viewModel = viewModel { PositionViewModel(dependencies.tradingApi) },
-            onBack = { navController.backToHome() },
         )
     }
-    consultationScreens(dependencies, navController)
+    consultationScreens(dependencies)
 }
 
 /** Telas só de consulta da área logada: extrato e histórico de cotações. */
-private fun NavGraphBuilder.consultationScreens(
-    dependencies: AppDependencies,
-    navController: NavHostController,
-) {
+private fun NavGraphBuilder.consultationScreens(dependencies: AppDependencies) {
     composable<StatementRoute> {
         StatementScreen(
             viewModel = viewModel { StatementViewModel(dependencies.accountApi) },
-            onBack = { navController.backToHome() },
         )
     }
     composable<QuoteHistoryRoute> {
         QuoteHistoryScreen(
             viewModel = viewModel { QuoteHistoryViewModel(dependencies.quotationApi) },
-            onBack = { navController.backToHome() },
         )
     }
 }
