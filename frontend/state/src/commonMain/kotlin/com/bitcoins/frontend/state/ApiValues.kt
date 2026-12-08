@@ -18,9 +18,18 @@ internal fun formatDate(isoDate: String): String = BrFormat.isoDate(isoDate) ?: 
 
 /**
  * Depósito, compra ou venda sem resposta conclusiva: a operação pode ter sido gravada ou ainda estar
- * em andamento, e a repetição exige a mesma chave de idempotência (FR-055).
+ * em andamento, e a repetição exige a mesma chave de idempotência (FR-055). Além da falha de rede e
+ * da resposta inesperada, entram a operação em andamento e as falhas do servidor (`INTERNAL_ERROR`,
+ * `SERVICE_UNAVAILABLE`): não são recusa de regra, e a operação pode ter sido gravada antes da
+ * falha (por exemplo, conexão perdida no commit). Manter a chave é sempre seguro, porque um pedido
+ * que não foi gravado é processado como novo.
  */
 internal fun ApiResult<*>.isInconclusive(): Boolean =
-    this == ApiResult.NetworkFailure ||
-        this is ApiResult.UnexpectedResponse ||
-        (this is ApiResult.ApiFailure && error.code == ErrorCode.OPERATION_IN_PROGRESS)
+    when (this) {
+        ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> true
+        is ApiResult.Success -> false
+        is ApiResult.ApiFailure -> error.code in INCONCLUSIVE_CODES
+    }
+
+private val INCONCLUSIVE_CODES =
+    setOf(ErrorCode.OPERATION_IN_PROGRESS, ErrorCode.SERVICE_UNAVAILABLE, ErrorCode.INTERNAL_ERROR)

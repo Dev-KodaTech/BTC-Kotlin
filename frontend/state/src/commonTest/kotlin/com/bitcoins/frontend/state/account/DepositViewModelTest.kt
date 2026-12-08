@@ -151,7 +151,6 @@ class DepositViewModelTest {
             listOf(
                 ErrorCode.IDEMPOTENCY_KEY_REUSED,
                 ErrorCode.SERVICE_UNAVAILABLE,
-                ErrorCode.INTERNAL_ERROR,
                 ErrorCode.UNAUTHENTICATED,
             ).forEach { code ->
                 api.depositResult = apiError(code)
@@ -222,6 +221,8 @@ class DepositViewModelTest {
                     ApiResult.NetworkFailure,
                     ApiResult.UnexpectedResponse(502),
                     apiError(ErrorCode.OPERATION_IN_PROGRESS),
+                    apiError(ErrorCode.SERVICE_UNAVAILABLE),
+                    apiError(ErrorCode.INTERNAL_ERROR),
                 )
             inconclusive.forEach { failure ->
                 api.depositKeys.clear()
@@ -238,10 +239,10 @@ class DepositViewModelTest {
         }
 
     @Test
-    fun aRefusalOrAChangedAmountDiscardsTheKey() =
+    fun aRefusalDiscardsTheKeyAndAnotherAmountGetsItsOwn() =
         runTest {
             viewModel.onAmountChange("100")
-            api.depositResult = apiError(ErrorCode.SERVICE_UNAVAILABLE)
+            api.depositResult = apiError(ErrorCode.IDEMPOTENCY_KEY_REUSED)
             viewModel.submit()
             viewModel.submit()
 
@@ -249,8 +250,46 @@ class DepositViewModelTest {
             viewModel.submit()
             viewModel.onAmountChange("150")
             viewModel.submit()
+            viewModel.onAmountChange("100")
+            viewModel.submit()
 
-            assertEquals(listOf("chave-0", "chave-1", "chave-2", "chave-3"), api.depositKeys)
+            assertEquals(listOf("chave-0", "chave-1", "chave-2", "chave-3", "chave-2"), api.depositKeys)
+        }
+
+    @Test
+    fun anotherAmountDoesNotOverwriteThePendingKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            api.depositResult = ApiResult.NetworkFailure
+            viewModel.submit()
+
+            viewModel.onAmountChange("200")
+            api.depositResult = ApiResult.Success(FakeAccountApi.deposit)
+            viewModel.submit()
+
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+            // Concluído com sucesso, o próximo depósito do mesmo valor é um pedido novo.
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+
+            assertEquals(listOf("chave-0", "chave-1", "chave-0", "chave-2"), api.depositKeys)
+        }
+
+    @Test
+    fun internalErrorShowsTheRequestIdAndKeepsTheKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            api.depositResult = apiError(ErrorCode.INTERNAL_ERROR)
+
+            viewModel.submit()
+
+            assertEquals(
+                "Erro inesperado. Informe o código da requisição ao suporte. Código da requisição: req-1",
+                viewModel.state.value.error,
+            )
+            viewModel.submit()
+            assertEquals(listOf("chave-0", "chave-0"), api.depositKeys)
         }
 
     @Test

@@ -221,6 +221,41 @@ class StatementViewModelTest {
         }
 
     @Test
+    fun internalErrorShowsTheRequestIdAndOtherRouteErrorsTheApiMessage() =
+        runTest {
+            api.statementResult = apiError(ErrorCode.INTERNAL_ERROR)
+            viewModel.refresh()
+            assertEquals(
+                "Erro inesperado. Informe o código da requisição ao suporte. Código da requisição: req-1",
+                viewModel.state.value.error,
+            )
+
+            listOf(ErrorCode.SERVICE_UNAVAILABLE, ErrorCode.UNAUTHENTICATED).forEach { code ->
+                api.statementResult = apiError(code)
+                viewModel.refresh()
+                assertEquals(code.message, viewModel.state.value.error, "$code")
+            }
+        }
+
+    @Test
+    fun everyCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
+        runTest {
+            val handled =
+                setOf(
+                    ErrorCode.VALIDATION_FAILED,
+                    ErrorCode.INVALID_PERIOD,
+                    ErrorCode.UNAUTHENTICATED,
+                    ErrorCode.SERVICE_UNAVAILABLE,
+                    ErrorCode.INTERNAL_ERROR,
+                )
+            ErrorCode.entries.filterNot { it in handled }.forEach { code ->
+                api.statementResult = apiError(code)
+                viewModel.refresh()
+                assertEquals(UiMessages.UNEXPECTED_RESPONSE, viewModel.state.value.error, "$code")
+            }
+        }
+
+    @Test
     fun aCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
         runTest {
             api.statementResult = apiError(ErrorCode.QUOTE_UNAVAILABLE)

@@ -188,7 +188,6 @@ class SaleViewModelTest {
                     ErrorCode.OPERATION_IN_PROGRESS,
                     ErrorCode.IDEMPOTENCY_KEY_REUSED,
                     ErrorCode.SERVICE_UNAVAILABLE,
-                    ErrorCode.INTERNAL_ERROR,
                 )
             refusals.forEach { code ->
                 viewModel.onAmountChange("100")
@@ -307,6 +306,8 @@ class SaleViewModelTest {
                     ApiResult.NetworkFailure,
                     ApiResult.UnexpectedResponse(502),
                     apiError(ErrorCode.OPERATION_IN_PROGRESS),
+                    apiError(ErrorCode.SERVICE_UNAVAILABLE),
+                    apiError(ErrorCode.INTERNAL_ERROR),
                 )
             inconclusive.forEach { failure ->
                 trading.saleKeys.clear()
@@ -323,7 +324,7 @@ class SaleViewModelTest {
         }
 
     @Test
-    fun aRefusalOrAChangedAmountDiscardsTheKey() =
+    fun aRefusalDiscardsTheKeyAndAnotherAmountGetsItsOwn() =
         runTest {
             viewModel.onAmountChange("100")
             trading.saleResult = apiError(ErrorCode.AMOUNT_EXCEEDS_POSITION)
@@ -334,8 +335,46 @@ class SaleViewModelTest {
             viewModel.submit()
             viewModel.onAmountChange("150")
             viewModel.submit()
+            viewModel.onAmountChange("100")
+            viewModel.submit()
 
-            assertEquals(listOf("chave-0", "chave-1", "chave-2", "chave-3"), trading.saleKeys)
+            assertEquals(listOf("chave-0", "chave-1", "chave-2", "chave-3", "chave-2"), trading.saleKeys)
+        }
+
+    @Test
+    fun anotherAmountDoesNotOverwriteThePendingKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            trading.saleResult = ApiResult.NetworkFailure
+            viewModel.submit()
+
+            viewModel.onAmountChange("200")
+            trading.saleResult = ApiResult.Success(FakeTradingApi.sale)
+            viewModel.submit()
+
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+            // Concluído com sucesso, o próximo pedido do mesmo valor é um pedido novo.
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+
+            assertEquals(listOf("chave-0", "chave-1", "chave-0", "chave-2"), trading.saleKeys)
+        }
+
+    @Test
+    fun internalErrorShowsTheRequestIdAndKeepsTheKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            trading.saleResult = apiError(ErrorCode.INTERNAL_ERROR)
+
+            viewModel.submit()
+
+            assertEquals(
+                "Erro inesperado. Informe o código da requisição ao suporte. Código da requisição: req-1",
+                viewModel.state.value.error,
+            )
+            viewModel.submit()
+            assertEquals(listOf("chave-0", "chave-0"), trading.saleKeys)
         }
 
     @Test

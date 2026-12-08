@@ -98,6 +98,31 @@ class LoginViewModelTest {
         }
 
     @Test
+    fun internalErrorShowsTheRequestIdToReportToSupport() =
+        runTest {
+            api.loginResult = apiError(ErrorCode.INTERNAL_ERROR)
+            fill()
+
+            viewModel.submit()
+
+            assertEquals(
+                "Erro inesperado. Informe o código da requisição ao suporte. Código da requisição: req-1",
+                viewModel.state.value.error,
+            )
+        }
+
+    @Test
+    fun serviceUnavailableShowsTheApiMessage() =
+        runTest {
+            api.loginResult = apiError(ErrorCode.SERVICE_UNAVAILABLE)
+            fill()
+
+            viewModel.submit()
+
+            assertEquals(ErrorCode.SERVICE_UNAVAILABLE.message, viewModel.state.value.error)
+        }
+
+    @Test
     fun aCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
         runTest {
             api.loginResult = apiError(ErrorCode.UNAUTHENTICATED)

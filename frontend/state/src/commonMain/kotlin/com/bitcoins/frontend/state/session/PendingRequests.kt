@@ -8,7 +8,11 @@ enum class PendingOperation { DEPOSIT, PURCHASE, SALE }
  * sessão (no navegador, o `sessionStorage`). Ficam fora do ciclo de vida da tela: sair da tela,
  * voltar ou recarregar a página e repetir o mesmo pedido (mesmo tipo e mesmo valor) reenvia a mesma
  * chave, e a API devolve o resultado da primeira execução em vez de executar de novo (plan.md,
- * Frontend: Idempotência). Um pedido com outro valor recebe uma chave nova.
+ * Frontend: Idempotência).
+ *
+ * Há uma chave pendente por tipo de operação e valor: um pedido com outro valor recebe chave própria
+ * sem descartar a dos pedidos anteriores ainda sem resposta conclusiva, que continuam podendo ser
+ * repetidos com segurança.
  */
 class PendingRequests(
     private val storage: SessionStorage,
@@ -16,30 +20,34 @@ class PendingRequests(
 ) {
     /**
      * Chave para enviar [amount] (representação neutra da API) em [operation]: a pendente, se o
-     * mesmo pedido ficou sem resposta conclusiva; senão uma nova, que passa a ser a pendente.
+     * mesmo pedido ficou sem resposta conclusiva; senão uma nova, que passa a ser a pendente dele.
      */
     fun keyFor(
         operation: PendingOperation,
         amount: String,
     ): String {
-        val requested = canonical(amount)
-        val stored = storage.read(keyOf(operation))
-        if (stored != null && storage.read(amountOf(operation)) == requested) return stored
+        val slot = slotOf(operation, amount)
+        storage.read(slot)?.let { return it }
         val key = newKey()
-        storage.write(keyOf(operation), key)
-        storage.write(amountOf(operation), requested)
+        storage.write(slot, key)
         return key
     }
 
-    /** O pedido teve resposta conclusiva (sucesso ou recusa): o próximo envio é um pedido novo. */
-    fun conclude(operation: PendingOperation) {
-        storage.remove(keyOf(operation))
-        storage.remove(amountOf(operation))
+    /**
+     * O pedido de [amount] em [operation] teve resposta conclusiva (sucesso ou recusa): o próximo
+     * envio dele é um pedido novo. As chaves pendentes de outros valores ficam como estão.
+     */
+    fun conclude(
+        operation: PendingOperation,
+        amount: String,
+    ) {
+        storage.remove(slotOf(operation, amount))
     }
 
-    private fun keyOf(operation: PendingOperation) = "$PREFIX${operation.name}.key"
-
-    private fun amountOf(operation: PendingOperation) = "$PREFIX${operation.name}.amount"
+    private fun slotOf(
+        operation: PendingOperation,
+        amount: String,
+    ) = "$PREFIX${operation.name}.${canonical(amount)}"
 
     private companion object {
         const val PREFIX = "pending."

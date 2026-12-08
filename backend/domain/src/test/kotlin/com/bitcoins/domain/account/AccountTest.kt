@@ -79,11 +79,6 @@ class AccountTest {
         assertEquals(Outcome.Failure(InsufficientBalance), account.debit(money("100.01")))
     }
 
-    @Test
-    fun `conta nova comeca com saldo zero`() {
-        assertEquals(Account(customerId, Money.ZERO), Account.open(customerId))
-    }
-
     // LedgerEntry (data-model.md seção 2.5)
 
     private val entryId = UUID.fromString("0f2f6d3c-5b1e-4f7a-9c11-2b3c4d5e6f70")

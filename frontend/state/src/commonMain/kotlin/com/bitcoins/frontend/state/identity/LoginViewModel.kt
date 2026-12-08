@@ -110,11 +110,12 @@ class LoginViewModel(
                 copy(password = "", error = error.message)
             }
 
-            // Indisponibilidade ou erro interno: mensagem geral da API.
+            // Indisponibilidade ou erro interno: mensagem geral da API (com o código da requisição no
+            // erro interno).
             ErrorCode.SERVICE_UNAVAILABLE,
             ErrorCode.INTERNAL_ERROR,
             -> {
-                copy(error = error.message)
+                copy(error = UiMessages.apiMessage(error))
             }
 
             // Códigos que esta rota não devolve (contracts/errors.md, Erros por operação).

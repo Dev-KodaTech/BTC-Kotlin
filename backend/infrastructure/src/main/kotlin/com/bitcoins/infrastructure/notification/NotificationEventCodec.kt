@@ -13,6 +13,8 @@ import com.bitcoins.domain.shared.Outcome
 import com.bitcoins.shared.contracts.ApiJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.math.BigDecimal
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -40,6 +42,15 @@ internal data class NotificationEventMessage(
 ) {
     override fun toString(): String = "NotificationEventMessage(eventId=$eventId, eventType=$eventType)"
 }
+
+/**
+ * Identificação de um evento que não pôde ser decodificado, lida do JSON bruto quando possível,
+ * para diagnóstico (FR-050). Só identificadores no formato UUID: nada do conteúdo vai para o log.
+ */
+data class UnreadableEventIdentity(
+    val eventId: UUID?,
+    val operationId: UUID?,
+)
 
 /** Conversão entre [NotificationEvent] e o JSON gravado na outbox e publicado no Kafka. */
 object NotificationEventCodec {
@@ -70,6 +81,26 @@ object NotificationEventCodec {
         } catch (_: DateTimeParseException) {
             null
         }
+
+    /** `eventId` e `operationId` de um texto que [decode] recusou, cada um `null` se ausente ou fora do formato. */
+    fun identify(text: String): UnreadableEventIdentity {
+        val json =
+            try {
+                ApiJson.parseToJsonElement(text) as? JsonObject
+            } catch (_: SerializationException) {
+                null
+            }
+        return UnreadableEventIdentity(json?.uuidAt("eventId"), json?.uuidAt("operationId"))
+    }
+
+    private fun JsonObject.uuidAt(name: String): UUID? {
+        val value = (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: return null
+        return try {
+            UUID.fromString(value)
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+    }
 
     private fun NotificationEventMessage.toEvent(): NotificationEvent? {
         val stamp =

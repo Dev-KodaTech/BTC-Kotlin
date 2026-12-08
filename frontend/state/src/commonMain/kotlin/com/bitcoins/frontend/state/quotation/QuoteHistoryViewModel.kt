@@ -34,9 +34,9 @@ data class QuoteChartPoint(
 )
 
 /**
- * Gráfico de linha do histórico: os pontos na ordem devolvida pela API, cada um posicionado pela
- * distância da sua marca à primeira. A linha liga os pontos que existem; nenhum ponto é criado para
- * uma marca sem coleta (FR-045), e a tabela mostra exatamente os pontos recebidos.
+ * Gráfico de pontos do histórico: os pontos na ordem devolvida pela API, cada um posicionado pela
+ * distância da sua marca à primeira. Os pontos não são ligados por linha, e nenhum ponto é criado
+ * para uma marca sem coleta (FR-045); a tabela mostra exatamente os pontos recebidos.
  */
 data class QuoteChart(
     val points: List<QuoteChartPoint> = emptyList(),

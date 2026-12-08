@@ -10,7 +10,10 @@ object AuthenticationPolicy {
     /** Falhas de login, para o mesmo email, que disparam o bloqueio. */
     const val MAX_FAILED_ATTEMPTS = 5
 
-    /** Janela de contagem das falhas, a partir da primeira. */
+    /**
+     * Janela deslizante de contagem das falhas: valem as falhas dos últimos 15 minutos, contados a
+     * partir de cada nova falha, e as mais antigas deixam de somar uma a uma.
+     */
     val FAILED_ATTEMPTS_WINDOW: Duration = Duration.ofMinutes(15)
 
     /** Duração fixa do bloqueio; tentativas durante o bloqueio não o prorrogam. */

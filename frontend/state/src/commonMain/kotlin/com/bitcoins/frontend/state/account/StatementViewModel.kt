@@ -208,8 +208,31 @@ class StatementViewModel(
                 copy(error = error.message)
             }
 
-            else -> {
-                copy(error = UiMessages.queryFailure(error))
+            // Sessão expirada, indisponibilidade ou erro interno: a mensagem da API (com o código da
+            // requisição no erro interno). Na sessão expirada, a navegação leva ao login.
+            ErrorCode.UNAUTHENTICATED,
+            ErrorCode.SERVICE_UNAVAILABLE,
+            ErrorCode.INTERNAL_ERROR,
+            -> {
+                copy(error = UiMessages.apiMessage(error))
+            }
+
+            // Códigos que esta rota não devolve (contracts/errors.md, Erros por operação).
+            ErrorCode.MALFORMED_REQUEST,
+            ErrorCode.INVALID_CREDENTIALS,
+            ErrorCode.LOGIN_TEMPORARILY_BLOCKED,
+            ErrorCode.EMAIL_ALREADY_REGISTERED,
+            ErrorCode.INSUFFICIENT_BALANCE,
+            ErrorCode.AMOUNT_BELOW_MINIMUM_FRACTION,
+            ErrorCode.AMOUNT_EXCEEDS_POSITION,
+            ErrorCode.OPERATION_IN_PROGRESS,
+            ErrorCode.IDEMPOTENCY_KEY_REUSED,
+            ErrorCode.QUOTE_UNAVAILABLE,
+            ErrorCode.NOT_FOUND,
+            ErrorCode.METHOD_NOT_ALLOWED,
+            ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+            -> {
+                copy(error = UiMessages.UNEXPECTED_RESPONSE)
             }
         }
 

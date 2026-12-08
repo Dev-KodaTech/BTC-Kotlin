@@ -2,6 +2,7 @@ package com.bitcoins.application.trading
 
 import com.bitcoins.application.quotation.CurrentQuote
 import com.bitcoins.application.quotation.GetCurrentQuote
+import com.bitcoins.application.quotation.GetCurrentQuoteError
 import com.bitcoins.domain.shared.CustomerId
 import com.bitcoins.domain.shared.Money
 import com.bitcoins.domain.shared.Outcome
@@ -44,7 +45,19 @@ class GetPosition(
                 // Repositório fora do ar, ou investimento não aberto entre os abertos (dado inconsistente).
                 is Outcome.Failure -> return Outcome.Failure(GetPositionError.ServiceUnavailable)
             }
-        val quote = (getCurrentQuote() as? Outcome.Success)?.value
+        val quote =
+            when (val current = getCurrentQuote()) {
+                is Outcome.Success -> {
+                    current.value
+                }
+
+                is Outcome.Failure -> {
+                    when (current.error) {
+                        // Fonte fora do ar e nenhuma cotação conhecida: a posição sai sem avaliação (FR-029).
+                        GetCurrentQuoteError.QuoteUnavailable -> null
+                    }
+                }
+            }
         val entries =
             if (quote == null) {
                 position.investments.map { PositionEntry(it, variationPercent = null, currentGrossValue = null) }

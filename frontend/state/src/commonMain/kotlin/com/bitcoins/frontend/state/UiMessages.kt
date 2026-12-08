@@ -4,7 +4,7 @@ import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.ErrorResponse
 
-/** Mensagens da interface para falhas sem corpo de erro da API. */
+/** Mensagens da interface para as falhas da API. */
 object UiMessages {
     const val NETWORK_FAILURE = "Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente."
 
@@ -13,6 +13,20 @@ object UiMessages {
      * (contracts/errors.md, Erros por operação).
      */
     const val UNEXPECTED_RESPONSE = "O servidor respondeu de forma inesperada. Tente novamente em instantes."
+
+    /**
+     * Mensagem do `ErrorResponse` como a tela a exibe. No `INTERNAL_ERROR`, cuja mensagem pede para
+     * informar o código da requisição ao suporte, o `requestId` vem junto (FR-051, SC-007).
+     */
+    fun apiMessage(error: ErrorResponse): String =
+        if (error.code == ErrorCode.INTERNAL_ERROR && error.requestId.isNotBlank()) {
+            "${error.message} $REQUEST_ID_LABEL ${error.requestId}"
+        } else {
+            error.message
+        }
+
+    /** Rótulo do `requestId` junto da mensagem de erro interno. */
+    const val REQUEST_ID_LABEL = "Código da requisição:"
 
     /** Mensagem de uma falha de transporte; `null` para os resultados que trazem `ErrorResponse`. */
     fun transportFailure(result: ApiResult<*>): String? =
@@ -33,7 +47,7 @@ object UiMessages {
             ErrorCode.SERVICE_UNAVAILABLE,
             ErrorCode.INTERNAL_ERROR,
             -> {
-                error.message
+                apiMessage(error)
             }
 
             // Códigos que uma consulta não devolve sem tratamento próprio (contracts/errors.md).

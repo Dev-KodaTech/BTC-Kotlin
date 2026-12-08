@@ -74,9 +74,9 @@ data class SaleUiState(
  * estimativa).
  *
  * A chave de idempotência segue a mesma regra da compra (FR-055): guardada em [PendingRequests]
- * sem resposta conclusiva (falha de rede, resposta inesperada, operação em andamento), inclusive
- * depois de sair da tela ou recarregar a página; descartada no sucesso ou na recusa; outro valor
- * recebe chave nova.
+ * sem resposta conclusiva (falha de rede, resposta inesperada, operação em andamento,
+ * indisponibilidade ou erro interno), inclusive depois de sair da tela ou recarregar a página;
+ * descartada no sucesso ou na recusa; outro valor recebe chave própria, sem descartar a pendente.
  */
 class SaleViewModel(
     private val tradingApi: TradingApi,
@@ -115,7 +115,7 @@ class SaleViewModel(
         val key = pending.keyFor(PendingOperation.SALE, amount)
         viewModelScope.launch {
             val result = tradingApi.sell(AmountRequest(amount), key)
-            if (!result.isInconclusive()) pending.conclude(PendingOperation.SALE)
+            if (!result.isInconclusive()) pending.conclude(PendingOperation.SALE, amount)
             mutableState.update { it.afterResponse(result) }
         }
     }
@@ -186,7 +186,7 @@ class SaleViewModel(
             ErrorCode.INTERNAL_ERROR,
             ErrorCode.UNAUTHENTICATED,
             -> {
-                copy(error = error.message)
+                copy(error = UiMessages.apiMessage(error))
             }
 
             // Códigos que esta rota não devolve (contracts/errors.md, Erros por operação).

@@ -45,10 +45,10 @@ data class DepositUiState(
  * depositado e o novo saldo devolvidos por ela. Nenhum cálculo de saldo é feito aqui.
  *
  * Cada intenção de depósito tem uma chave de idempotência (FR-055; plan.md, Frontend). Sem resposta
- * conclusiva (falha de rede, resposta inesperada, operação em andamento) a chave fica guardada em
- * [PendingRequests], fora do ciclo de vida da tela, e a repetição do mesmo valor, mesmo depois de
- * sair da tela ou recarregar a página, não deposita duas vezes; sucesso ou recusa a descartam, e outro
- * valor recebe chave nova.
+ * conclusiva (falha de rede, resposta inesperada, operação em andamento, indisponibilidade ou erro
+ * interno) a chave fica guardada em [PendingRequests], fora do ciclo de vida da tela, e a repetição do
+ * mesmo valor, mesmo depois de sair da tela ou recarregar a página, não deposita duas vezes; sucesso
+ * ou recusa a descartam. Outro valor recebe chave própria, sem descartar a do pedido pendente.
  */
 class DepositViewModel(
     private val api: AccountApi,
@@ -79,7 +79,7 @@ class DepositViewModel(
         val key = pending.keyFor(PendingOperation.DEPOSIT, amount)
         viewModelScope.launch {
             val result = api.deposit(AmountRequest(amount), key)
-            if (!result.isInconclusive()) pending.conclude(PendingOperation.DEPOSIT)
+            if (!result.isInconclusive()) pending.conclude(PendingOperation.DEPOSIT, amount)
             mutableState.update { it.afterResponse(result) }
         }
     }
@@ -117,7 +117,7 @@ class DepositViewModel(
             ErrorCode.INTERNAL_ERROR,
             ErrorCode.UNAUTHENTICATED,
             -> {
-                copy(error = error.message)
+                copy(error = UiMessages.apiMessage(error))
             }
 
             // Códigos que esta rota não devolve (contracts/errors.md, Erros por operação).

@@ -14,9 +14,6 @@ kotlin {
             api(libs.compose.material3)
             api(libs.compose.components.resources)
         }
-        commonTest.dependencies {
-            implementation(kotlin("test"))
-        }
     }
 }
 

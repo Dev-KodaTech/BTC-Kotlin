@@ -8,6 +8,7 @@ import com.bitcoins.domain.account.LedgerEntry
 import com.bitcoins.domain.account.StatementPeriod
 import com.bitcoins.domain.notification.NotificationEvent
 import com.bitcoins.domain.shared.CustomerId
+import com.bitcoins.domain.shared.Money
 import com.bitcoins.domain.shared.Outcome
 import java.time.Instant
 
@@ -31,7 +32,7 @@ class InMemoryAccountRepository(
     override fun open(customerId: CustomerId): Outcome<Unit, DependencyUnavailable> =
         available {
             opened += customerId
-            accounts[customerId] = Account.open(customerId)
+            accounts[customerId] = Account(customerId, Money.ZERO)
         }
 
     override fun find(customerId: CustomerId): Outcome<Account, DependencyUnavailable> =

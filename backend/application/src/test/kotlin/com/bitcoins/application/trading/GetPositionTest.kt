@@ -83,7 +83,7 @@ class GetPositionTest {
     }
 
     @Test
-    fun `sem nenhuma cotacao conhecida a lista vem com variacao e valor bruto indisponiveis`() {
+    fun `QuoteUnavailable sem nenhuma cotacao conhecida vira posicao sem variacao e valor bruto (FR-029)`() {
         val only = investment(ana, 1, "2026-01-01T12:00:00Z")
         investments.investments += only
         source.enqueue(Outcome.Failure(QuoteUnavailable))

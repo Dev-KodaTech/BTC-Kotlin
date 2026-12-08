@@ -31,8 +31,6 @@ data class Account(
          * tempo, a operação é recusada sem alterar nada (FR-052; research.md R-16 D-4).
          */
         val MAX_LOCK_WAIT: Duration = Duration.ofSeconds(5)
-
-        fun open(customerId: CustomerId): Account = Account(customerId, Money.ZERO)
     }
 }
 

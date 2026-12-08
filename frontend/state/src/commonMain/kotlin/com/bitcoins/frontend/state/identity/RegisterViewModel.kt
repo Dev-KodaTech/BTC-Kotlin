@@ -108,7 +108,7 @@ class RegisterViewModel(
             ErrorCode.SERVICE_UNAVAILABLE,
             ErrorCode.INTERNAL_ERROR,
             -> {
-                copy(error = error.message)
+                copy(error = UiMessages.apiMessage(error))
             }
 
             // Códigos que esta rota não devolve (contracts/errors.md, Erros por operação).
