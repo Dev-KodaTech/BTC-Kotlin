@@ -1,5 +1,6 @@
 package com.bitcoins.frontend.core.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -153,29 +154,31 @@ fun PrimaryButton(
     }
 }
 
-/** Cartão comum (cantos de 12) ou de destaque (cantos de 28, primary container). */
+/** Cartão branco com contorno; [highlighted] usa o primary container (menta), para o saldo. */
 @Composable
 fun BitcoinsCard(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val scheme = MaterialTheme.colorScheme
     val colors =
         if (highlighted) {
             CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                containerColor = scheme.primaryContainer,
+                contentColor = scheme.onPrimaryContainer,
             )
         } else {
-            CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+            CardDefaults.cardColors(containerColor = scheme.surface, contentColor = scheme.onSurface)
         }
     Card(
-        shape = if (highlighted) BitcoinsShapes.highlightCard else BitcoinsShapes.card,
+        shape = BitcoinsShapes.card,
         colors = colors,
+        border = if (highlighted) null else BorderStroke(1.dp, scheme.outlineVariant),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(if (highlighted) 24.dp else 16.dp),
+            modifier = Modifier.padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             content = content,
         )

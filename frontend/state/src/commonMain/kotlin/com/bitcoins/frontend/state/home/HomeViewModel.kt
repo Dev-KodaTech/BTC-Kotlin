@@ -21,12 +21,14 @@ import kotlinx.coroutines.launch
 
 /**
  * Estado da tela inicial. [balance] já formatado em reais; `null` enquanto não houver saldo lido.
+ * [balanceAmount] é o mesmo saldo no formato neutro da API, para compor o patrimônio do dashboard.
  * [loading] e [error] dizem respeito ao saldo; a cotação e o volume do dia têm estado próprio em
  * [quote] e [volume].
  */
 data class HomeUiState(
     val loading: Boolean = false,
     val balance: String? = null,
+    val balanceAmount: String? = null,
     val error: String? = null,
     val quote: QuoteUiState = QuoteUiState.Loading,
     val volume: VolumeUiState = VolumeUiState.Loading,
@@ -97,7 +99,11 @@ class HomeViewModel(
             val done = current.copy(loading = false)
             when (result) {
                 is ApiResult.Success -> {
-                    done.copy(balance = BrFormat.reais(result.value.balance), error = null)
+                    done.copy(
+                        balance = BrFormat.reais(result.value.balance),
+                        balanceAmount = result.value.balance,
+                        error = null,
+                    )
                 }
 
                 is ApiResult.ApiFailure -> {

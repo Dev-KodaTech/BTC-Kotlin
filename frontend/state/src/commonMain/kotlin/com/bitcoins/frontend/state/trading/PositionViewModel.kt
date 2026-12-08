@@ -53,13 +53,15 @@ sealed interface PositionValuation {
 
 /**
  * Estado da tela de posição. [loaded] passa a `true` na primeira resposta de sucesso; em falha
- * posterior, a última posição lida é mantida e [error] traz a mensagem.
+ * posterior, a última posição lida é mantida e [error] traz a mensagem. [totals] soma os investimentos
+ * lidos, para o dashboard.
  */
 data class PositionUiState(
     val loading: Boolean = false,
     val loaded: Boolean = false,
     val investments: List<PositionItem> = emptyList(),
     val valuation: PositionValuation? = null,
+    val totals: PositionTotals? = null,
     val error: String? = null,
 ) {
     /** Lida com sucesso e sem investimentos abertos (spec.md US5, cenário 3). */
@@ -93,6 +95,7 @@ class PositionViewModel(
                     loaded = true,
                     investments = result.value.investments.map { it.toItem() },
                     valuation = result.value.quote?.toValuation() ?: PositionValuation.Unavailable,
+                    totals = totalsOf(result.value.investments),
                 )
             }
 
@@ -123,17 +126,4 @@ class PositionViewModel(
             quotedAt = formatDateTime(quotedAt),
             stale = stale,
         )
-
-    /** `"10.00"` → `"+10,00%"`; `"-10.00"` → `"-10,00%"`; `"0.00"` → `"0,00%"`. */
-    private fun signedPercent(value: String): String {
-        val formatted = BrFormat.percent(value)
-        return if (trendOf(value) == VariationTrend.GAIN) "+$formatted" else formatted
-    }
-
-    private fun trendOf(value: String): VariationTrend =
-        when {
-            value.startsWith("-") -> VariationTrend.LOSS
-            value.any { it in '1'..'9' } -> VariationTrend.GAIN
-            else -> VariationTrend.NONE
-        }
 }
