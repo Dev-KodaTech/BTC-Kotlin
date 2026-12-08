@@ -12,9 +12,7 @@ import java.math.RoundingMode
 @JvmInline
 value class VariationPercent private constructor(
     val value: BigDecimal,
-) : Comparable<VariationPercent> {
-    override fun compareTo(other: VariationPercent): Int = value.compareTo(other.value)
-
+) {
     fun toPlainString(): String = value.toPlainString()
 
     override fun toString(): String = toPlainString()

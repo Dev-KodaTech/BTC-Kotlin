@@ -49,12 +49,40 @@ class ErrorResponseMapper {
             .body(bodyOf(code, fields))
 
     /**
-     * Erros do cadastro. `InvalidName` e `InvalidEmail` vêm do domínio, que repete as regras de
+     * `Accept` que exclui JSON: 406 com o código e a mensagem de formato não suportado
+     * (contracts/errors.md, observações). O corpo sai em JSON mesmo assim: o tipo de conteúdo já vem
+     * definido na resposta e não é negociado.
+     */
+    fun notAcceptable(): ResponseEntity<ErrorResponse> {
+        val unsupported = toResponse(ErrorCode.UNSUPPORTED_MEDIA_TYPE)
+        return ResponseEntity.status(HttpStatus.NOT_ACCEPTABLE).headers(unsupported.headers).body(unsupported.body)
+    }
+
+    /**
+     * Erro que chega pelo dispatch de erro do servlet, fora do Spring MVC (por exemplo, a URL
+     * recusada pelo firewall do Spring Security), pelo status já definido. Um erro do cliente sem
+     * código próprio vira `MALFORMED_REQUEST`; o que não é erro do cliente, `INTERNAL_ERROR`.
+     */
+    fun forServletError(status: Int?): ResponseEntity<ErrorResponse> =
+        when (status) {
+            HttpStatus.UNAUTHORIZED.value() -> toResponse(ErrorCode.UNAUTHENTICATED)
+            HttpStatus.NOT_FOUND.value() -> toResponse(ErrorCode.NOT_FOUND)
+            HttpStatus.METHOD_NOT_ALLOWED.value() -> toResponse(ErrorCode.METHOD_NOT_ALLOWED)
+            HttpStatus.NOT_ACCEPTABLE.value() -> notAcceptable()
+            HttpStatus.UNSUPPORTED_MEDIA_TYPE.value() -> toResponse(ErrorCode.UNSUPPORTED_MEDIA_TYPE)
+            HttpStatus.SERVICE_UNAVAILABLE.value() -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
+            in CLIENT_ERRORS -> toResponse(ErrorCode.MALFORMED_REQUEST)
+            else -> toResponse(ErrorCode.INTERNAL_ERROR)
+        }
+
+    /**
+     * Erros do cadastro. Os de nome e `InvalidEmail` vêm do domínio, que repete as regras de
      * formato já aplicadas na borda; só ocorrem se a validação Jakarta for contornada.
      */
     fun toResponse(error: RegisterCustomerError): ResponseEntity<ErrorResponse> =
         when (error) {
-            RegisterCustomerError.InvalidName -> validationFailed("name", FieldErrorCode.REQUIRED)
+            RegisterCustomerError.NameRequired -> validationFailed("name", FieldErrorCode.REQUIRED)
+            RegisterCustomerError.NameTooLong -> validationFailed("name", FieldErrorCode.TOO_LONG)
             RegisterCustomerError.InvalidEmail -> validationFailed("email", FieldErrorCode.INVALID_EMAIL)
             RegisterCustomerError.EmailAlreadyRegistered -> toResponse(ErrorCode.EMAIL_ALREADY_REGISTERED)
             RegisterCustomerError.ServiceUnavailable -> toResponse(ErrorCode.SERVICE_UNAVAILABLE)
@@ -249,5 +277,6 @@ class ErrorResponseMapper {
 
     private companion object {
         const val AMOUNT = "amount"
+        val CLIENT_ERRORS = 400..499
     }
 }

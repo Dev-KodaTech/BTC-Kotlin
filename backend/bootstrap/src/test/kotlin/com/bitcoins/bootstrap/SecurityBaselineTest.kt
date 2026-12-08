@@ -4,6 +4,9 @@ import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.ApiJson
 import com.bitcoins.shared.contracts.ErrorResponse
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.web.server.LocalServerPort
+import org.springframework.http.MediaType
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm
 import org.springframework.security.oauth2.jwt.JwsHeader
 import org.springframework.security.oauth2.jwt.JwtClaimsSet
@@ -13,6 +16,11 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.MvcResult
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
+import java.net.URI
+import java.net.http.HttpClient
+import java.net.http.HttpRequest
+import java.net.http.HttpResponse
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
@@ -21,9 +29,14 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
+/** Servidor real (porta aleatória): o dispatch de erro do servlet não existe no MockMvc. */
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class SecurityBaselineTest : IntegrationTestBase() {
     @Autowired
     private lateinit var mockMvc: MockMvc
+
+    @LocalServerPort
+    private var port: Int = 0
 
     @Autowired
     private lateinit var jwtEncoder: JwtEncoder
@@ -72,6 +85,59 @@ class SecurityBaselineTest : IntegrationTestBase() {
 
         assertEquals(204, result.response.status)
         assertTrue(!result.response.getHeader("X-Request-Id").isNullOrBlank())
+    }
+
+    @Test
+    fun `rotas publicas ignoram um Bearer vencido ou invalido`() {
+        val expired = issue(jwtEncoder, Instant.now().minus(Duration.ofHours(3)), Duration.ofHours(2))
+        listOf("Bearer $expired", "Bearer nao.e.jwt").forEach { authorization ->
+            val register =
+                mockMvc
+                    .perform(
+                        post("/api/v1/customers")
+                            .header("Authorization", authorization)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{}"),
+                    ).andReturn()
+            assertEquals(400, register.response.status, authorization)
+            assertEquals(ErrorCode.VALIDATION_FAILED, body(register).code)
+
+            val login =
+                mockMvc
+                    .perform(
+                        post("/api/v1/auth/login")
+                            .header("Authorization", authorization)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""{"email":"${UUID.randomUUID()}@exemplo.com","password":"senha-errada"}"""),
+                    ).andReturn()
+            assertEquals(401, login.response.status, authorization)
+            assertEquals(ErrorCode.INVALID_CREDENTIALS, body(login).code)
+        }
+    }
+
+    @Test
+    fun `URL recusada pelo firewall sai com o corpo ErrorResponse e o requestId`() {
+        val request =
+            HttpRequest
+                .newBuilder(URI.create("http://localhost:$port/api/v1/account;x/balance"))
+                .header("X-Request-Id", "firewall-teste")
+                .GET()
+                .build()
+
+        val response = HttpClient.newHttpClient().use { it.send(request, HttpResponse.BodyHandlers.ofString()) }
+
+        assertEquals(400, response.statusCode(), response.body())
+        assertTrue(
+            response
+                .headers()
+                .firstValue("Content-Type")
+                .orElse("")
+                .startsWith("application/json"),
+        )
+        val error = ApiJson.decodeFromString(ErrorResponse.serializer(), response.body())
+        assertEquals(ErrorCode.MALFORMED_REQUEST, error.code)
+        assertEquals(ErrorCode.MALFORMED_REQUEST.message, error.message)
+        assertEquals("firewall-teste", error.requestId)
     }
 
     private fun assertUnauthenticated(result: MvcResult) {

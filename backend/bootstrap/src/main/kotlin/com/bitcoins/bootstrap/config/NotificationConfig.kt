@@ -5,6 +5,7 @@ import com.bitcoins.application.notification.EventPublisher
 import com.bitcoins.application.notification.NotificationFailureRepository
 import com.bitcoins.application.notification.SendNotification
 import com.bitcoins.application.shared.Clock
+import com.bitcoins.domain.shared.PlatformTimeZone
 import com.bitcoins.infrastructure.notification.JpaNotificationFailureRepository
 import com.bitcoins.infrastructure.notification.NotificationConsumer
 import com.bitcoins.infrastructure.notification.NotificationTopic
@@ -110,7 +111,10 @@ class NotificationConfig {
     }
 }
 
-/** Agendamentos do [OutboxRelay], em todas as réplicas (o `SKIP LOCKED` evita publicação dupla). */
+/**
+ * Agendamentos do [OutboxRelay], em todas as réplicas, sem lock distribuído (o `SKIP LOCKED` evita
+ * publicação dupla).
+ */
 class OutboxRelayJobs(
     private val relay: OutboxRelay,
 ) {
@@ -119,7 +123,7 @@ class OutboxRelayJobs(
         relay.publishPending()
     }
 
-    @Scheduled(cron = "0 30 3 * * *", zone = "America/Sao_Paulo")
+    @Scheduled(cron = "0 30 3 * * *", zone = PlatformTimeZone.ID)
     fun purgePublished() {
         relay.purgePublished()
     }

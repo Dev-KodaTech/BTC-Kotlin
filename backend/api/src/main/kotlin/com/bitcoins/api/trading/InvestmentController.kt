@@ -3,6 +3,7 @@ package com.bitcoins.api.trading
 import com.bitcoins.api.error.ErrorResponseMapper
 import com.bitcoins.api.quotation.toResponse
 import com.bitcoins.api.support.ApiDateTime
+import com.bitcoins.api.support.LogContext
 import com.bitcoins.api.support.toJsonBody
 import com.bitcoins.api.validation.IdempotencyKeyHeader
 import com.bitcoins.application.shared.IdempotencyKey
@@ -31,7 +32,6 @@ import com.bitcoins.shared.contracts.SaleResponse
 import jakarta.validation.Valid
 import kotlinx.serialization.json.JsonElement
 import org.slf4j.LoggerFactory
-import org.slf4j.MDC
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
@@ -101,7 +101,7 @@ class InvestmentController(
     /** Investimentos abertos em FIFO, avaliados pelo preço de compra da fonte; sem cotação, avaliação `null`. */
     @GetMapping(ApiRoutes.BASE + ApiRoutes.INVESTMENTS_POSITION)
     fun position(customerId: CustomerId): ResponseEntity<JsonElement> =
-        MDC.putCloseable(CUSTOMER_ID, customerId.toString()).use {
+        LogContext.withCustomer(customerId) {
             getPosition(customerId).fold(
                 onSuccess = { ResponseEntity.ok(it.toResponse()).toJsonBody(PositionResponse.serializer()) },
                 onFailure = { error -> errors.toResponse(error).toJsonBody(ErrorResponse.serializer()) },
@@ -157,8 +157,8 @@ class InvestmentController(
                 }
             }
         val operationId = OperationId.random()
-        return MDC.putCloseable(CUSTOMER_ID, customerId.toString()).use {
-            MDC.putCloseable(OPERATION_ID, operationId.toString()).use { execute(key, operationId) }
+        return LogContext.withCustomer(customerId) {
+            LogContext.withOperation(operationId) { execute(key, operationId) }
         }
     }
 
@@ -216,9 +216,4 @@ class InvestmentController(
             variationPercent = variationPercent?.toPlainString(),
             currentGrossValue = currentGrossValue?.toPlainString(),
         )
-
-    private companion object {
-        const val CUSTOMER_ID = "customerId"
-        const val OPERATION_ID = "operationId"
-    }
 }

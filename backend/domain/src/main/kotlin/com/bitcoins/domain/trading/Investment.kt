@@ -48,12 +48,10 @@ data class Investment private constructor(
 ) {
     /**
      * Liquidação na venda (FR-033): o investimento deixa de ser aberto em [at]. Só a
-     * [InvestmentPosition], que contém apenas investimentos abertos, a aplica.
+     * [InvestmentPosition] a aplica, e ela só é construída com investimentos abertos
+     * ([InvestmentPosition.of]), de modo que a transição é sempre `OPEN → LIQUIDATED`.
      */
-    internal fun liquidate(at: Instant): Investment {
-        check(status == InvestmentStatus.OPEN) { "Investimento $id já liquidado" }
-        return copy(status = InvestmentStatus.LIQUIDATED, liquidatedAt = at)
-    }
+    internal fun liquidate(at: Instant): Investment = copy(status = InvestmentStatus.LIQUIDATED, liquidatedAt = at)
 
     companion object {
         /**

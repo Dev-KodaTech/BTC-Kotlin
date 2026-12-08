@@ -105,7 +105,7 @@ class LoginTest {
     }
 
     @Test
-    fun `falhas fora da janela de 15 minutos nao somam`() {
+    fun `falhas com mais de 15 minutos nao somam`() {
         repeat(4) { login(wrongPassword) }
         clock.advance(Duration.ofMinutes(15))
 
@@ -113,6 +113,20 @@ class LoginTest {
 
         assertEquals(1, attempts.failuresOf(ana))
         assertIs<Outcome.Success<LoginResult>>(login(correct))
+    }
+
+    @Test
+    fun `a janela de 15 minutos desliza com o tempo, e nao recomeca depois da primeira falha`() {
+        login(wrongPassword)
+        clock.advance(Duration.ofMinutes(14))
+        repeat(3) { login(wrongPassword) }
+        clock.advance(Duration.ofMinutes(1).plusSeconds(1))
+
+        assertEquals(Outcome.Failure(LoginError.InvalidCredentials), login(wrongPassword))
+        assertEquals(Outcome.Failure(LoginError.InvalidCredentials), login(wrongPassword))
+
+        // 5 falhas nos últimos 15 minutos (3 há 1 minuto e 2 agora): bloqueado.
+        assertIs<Outcome.Failure<LoginError.TemporarilyBlocked>>(login(correct))
     }
 
     @Test
@@ -131,6 +145,19 @@ class LoginTest {
 
         hasher.unavailable = true
         assertEquals(Outcome.Failure(LoginError.ServiceUnavailable), login(correct))
+    }
+
+    @Test
+    fun `email malformado verifica contra o hash ficticio e responde credenciais invalidas`() {
+        assertEquals(Outcome.Failure(LoginError.InvalidCredentials), login(correct.copy(email = "sem-arroba")))
+        assertEquals(listOf(hasher.timingDecoy), hasher.verifiedAgainst)
+    }
+
+    @Test
+    fun `email malformado com o hash indisponivel responde ServiceUnavailable`() {
+        hasher.unavailable = true
+
+        assertEquals(Outcome.Failure(LoginError.ServiceUnavailable), login(correct.copy(email = "sem-arroba")))
     }
 
     @Test

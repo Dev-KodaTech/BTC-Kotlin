@@ -35,10 +35,14 @@ class AccountApiClient(
         val registered =
             send(post("/api/v1/customers"), """{"name":"$name","email":"$email","password":"$password"}""")
         val customer = ApiJson.decodeFromString(CustomerResponse.serializer(), registered.body())
-        val login = send(post("/api/v1/auth/login"), """{"email":"$email","password":"$password"}""")
-        val token = ApiJson.decodeFromString(LoginResponse.serializer(), login.body()).accessToken
+        val token = ApiJson.decodeFromString(LoginResponse.serializer(), login(email, password).body()).accessToken
         return AuthenticatedCustomer(UUID.fromString(customer.id), email, token)
     }
+
+    fun login(
+        email: String,
+        password: String,
+    ): MvcResult = send(post("/api/v1/auth/login"), """{"email":"$email","password":"$password"}""")
 
     /** Cada chamada é uma nova intenção de depósito: sem [idempotencyKey], gera uma chave nova. */
     fun deposit(

@@ -10,10 +10,6 @@ kotlin {
         commonMain.dependencies {
             api(project(":core"))
             api(project(":state"))
-            implementation(libs.androidx.lifecycle.viewmodel.compose)
-        }
-        commonTest.dependencies {
-            implementation(kotlin("test"))
         }
     }
 }

@@ -3,6 +3,7 @@ package com.bitcoins.shared.formatting
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.time.Instant
 
 class FormattingTest {
@@ -19,6 +20,14 @@ class FormattingTest {
     fun formatsBitcoinWithEightDecimals() {
         assertEquals("0,00100000 BTC", BrFormat.bitcoin("0.00100000"))
         assertEquals("1.234,00000001 BTC", BrFormat.bitcoin("1234.00000001"))
+    }
+
+    @Test
+    fun formatsCountWithThousandsSeparator() {
+        assertEquals("0", BrFormat.count(0))
+        assertEquals("999", BrFormat.count(999))
+        assertEquals("1.234", BrFormat.count(1234))
+        assertEquals("1.234.567", BrFormat.count(1_234_567))
     }
 
     @Test
@@ -39,5 +48,13 @@ class FormattingTest {
     @Test
     fun formatsDate() {
         assertEquals("01/02/2026", BrFormat.date(LocalDate(2026, 2, 1)))
+    }
+
+    @Test
+    fun formatsIsoDateText() {
+        assertEquals("07/12/2026", BrFormat.isoDate("2026-12-07"))
+        assertNull(BrFormat.isoDate("2026-02-30"))
+        assertNull(BrFormat.isoDate("07/12/2026"))
+        assertNull(BrFormat.isoDate(""))
     }
 }

@@ -15,6 +15,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import io.ktor.utils.io.ByteChannel
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -112,6 +113,15 @@ class ApiClientTest {
     fun networkFailureBecomesAResult() =
         runTest {
             val api = client { throw IllegalStateException("conexão recusada") }
+
+            assertEquals(ApiResult.NetworkFailure, api.get("/account/balance", AmountRequest.serializer()))
+        }
+
+    @Test
+    fun failureWhileReadingTheBodyBecomesNetworkFailure() =
+        runTest {
+            val interrupted = ByteChannel().apply { cancel(IllegalStateException("conexão caiu no meio do corpo")) }
+            val api = client { respond(interrupted, HttpStatusCode.OK, jsonHeaders) }
 
             assertEquals(ApiResult.NetworkFailure, api.get("/account/balance", AmountRequest.serializer()))
         }

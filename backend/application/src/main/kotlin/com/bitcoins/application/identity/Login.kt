@@ -59,10 +59,13 @@ class Login(
                 unlessBlocked(email.value, command.password)
             }
 
-            // Email malformado não chega aqui pela API; ainda assim, o tempo de resposta é o mesmo.
+            // Email malformado não chega aqui pela API; ainda assim, o tempo de resposta é o mesmo, e
+            // a indisponibilidade do hash é repassada como em qualquer outra verificação.
             is Outcome.Failure -> {
-                passwordHasher.matches(command.password, passwordHasher.timingDecoy)
-                Outcome.Failure(LoginError.InvalidCredentials)
+                passwordHasher
+                    .matches(command.password, passwordHasher.timingDecoy)
+                    .orServiceUnavailable()
+                    .flatMap { Outcome.Failure(LoginError.InvalidCredentials) }
             }
         }
 

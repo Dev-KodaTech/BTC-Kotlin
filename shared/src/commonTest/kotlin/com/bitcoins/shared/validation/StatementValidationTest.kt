@@ -3,9 +3,7 @@ package com.bitcoins.shared.validation
 import com.bitcoins.shared.constants.FieldErrorCode
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /** Parâmetros de `GET /statement` (contracts/errors.md; data-model.md seção 6; research.md D-12). */
 class StatementValidationTest {
@@ -35,16 +33,6 @@ class StatementValidationTest {
         assertNull(StatementValidation.validateSize("100"))
         listOf("", "0", "101", "-5", "20.0", "x")
             .forEach { assertEquals(FieldErrorCode.INVALID_PAGE_SIZE, StatementValidation.validateSize(it), it) }
-    }
-
-    @Test
-    fun periodIsInvertedOnlyWhenBothDatesAreValidAndStartIsAfterEnd() {
-        assertTrue(StatementValidation.isInvertedPeriod("2026-12-31", "2026-12-01"))
-        assertFalse(StatementValidation.isInvertedPeriod("2026-12-01", "2026-12-01"))
-        assertFalse(StatementValidation.isInvertedPeriod("2026-11-30", "2026-12-01"))
-        assertFalse(StatementValidation.isInvertedPeriod(null, "2026-12-01"))
-        assertFalse(StatementValidation.isInvertedPeriod("2026-12-31", null))
-        assertFalse(StatementValidation.isInvertedPeriod("invalida", "2026-12-01"))
     }
 
     @Test

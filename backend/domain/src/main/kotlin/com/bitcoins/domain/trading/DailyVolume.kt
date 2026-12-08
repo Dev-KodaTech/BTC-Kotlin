@@ -1,9 +1,9 @@
 package com.bitcoins.domain.trading
 
 import com.bitcoins.domain.shared.BitcoinAmount
+import com.bitcoins.domain.shared.PlatformTimeZone
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
 
 /**
  * Dia civil de America/Sao_Paulo (FR-042, FR-048). Em instantes, cobre `[start, end)`: [start] é o
@@ -12,17 +12,13 @@ import java.time.ZoneId
 data class TradingDay(
     val date: LocalDate,
 ) {
-    val start: Instant get() = date.atStartOfDay(ZONE).toInstant()
+    val start: Instant get() = date.atStartOfDay(PlatformTimeZone.ZONE).toInstant()
 
-    val end: Instant get() = date.plusDays(1).atStartOfDay(ZONE).toInstant()
-
-    fun contains(instant: Instant): Boolean = instant >= start && instant < end
+    val end: Instant get() = date.plusDays(1).atStartOfDay(PlatformTimeZone.ZONE).toInstant()
 
     companion object {
-        val ZONE: ZoneId = ZoneId.of("America/Sao_Paulo")
-
         /** O dia civil de São Paulo que contém o [instant]. */
-        fun of(instant: Instant): TradingDay = TradingDay(LocalDate.ofInstant(instant, ZONE))
+        fun of(instant: Instant): TradingDay = TradingDay(LocalDate.ofInstant(instant, PlatformTimeZone.ZONE))
     }
 }
 
@@ -35,9 +31,4 @@ data class DailyVolume(
     val day: TradingDay,
     val bought: BitcoinAmount,
     val sold: BitcoinAmount,
-) {
-    companion object {
-        /** Dia sem operações: ambos os totais zero (spec.md US8, cenário 4). */
-        fun empty(day: TradingDay): DailyVolume = DailyVolume(day, BitcoinAmount.ZERO, BitcoinAmount.ZERO)
-    }
-}
+)

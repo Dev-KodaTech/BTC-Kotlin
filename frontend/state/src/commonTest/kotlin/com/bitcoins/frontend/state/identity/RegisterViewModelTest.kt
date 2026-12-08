@@ -142,6 +142,31 @@ class RegisterViewModelTest {
         }
 
     @Test
+    fun internalErrorShowsTheRequestIdToReportToSupport() =
+        runTest {
+            api.registerResult = apiError(ErrorCode.INTERNAL_ERROR)
+            fill()
+
+            viewModel.submit()
+
+            assertEquals(
+                "Erro inesperado. Informe o código da requisição ao suporte. Código da requisição: req-1",
+                viewModel.state.value.error,
+            )
+        }
+
+    @Test
+    fun aCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
+        runTest {
+            api.registerResult = apiError(ErrorCode.INVALID_CREDENTIALS)
+            fill()
+
+            viewModel.submit()
+
+            assertEquals(UiMessages.UNEXPECTED_RESPONSE, viewModel.state.value.error)
+        }
+
+    @Test
     fun networkFailureShowsAConnectionMessage() =
         runTest {
             api.registerResult = ApiResult.NetworkFailure

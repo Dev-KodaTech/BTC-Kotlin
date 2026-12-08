@@ -85,6 +85,16 @@ class HomeViewModelTest {
         }
 
     @Test
+    fun aCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
+        runTest {
+            api.balanceResult = apiError(ErrorCode.INSUFFICIENT_BALANCE)
+
+            viewModel.refresh()
+
+            assertEquals(UiMessages.UNEXPECTED_RESPONSE, viewModel.state.value.error)
+        }
+
+    @Test
     fun transportFailureShowsTheTransportMessage() =
         runTest {
             api.balanceResult = ApiResult.NetworkFailure

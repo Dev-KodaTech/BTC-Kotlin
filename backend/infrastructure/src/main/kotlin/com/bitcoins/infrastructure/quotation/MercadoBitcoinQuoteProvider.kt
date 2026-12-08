@@ -2,7 +2,6 @@ package com.bitcoins.infrastructure.quotation
 
 import com.bitcoins.application.shared.Clock
 import com.bitcoins.domain.quotation.Quote
-import com.bitcoins.domain.shared.BitcoinPrice
 import com.bitcoins.domain.shared.Outcome
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -17,7 +16,6 @@ import org.springframework.http.client.JdkClientHttpRequestFactory
 import org.springframework.web.client.RestClient
 import org.springframework.web.client.RestClientException
 import java.math.BigDecimal
-import java.math.RoundingMode
 import java.net.http.HttpClient
 import java.time.Duration
 import java.time.Instant
@@ -26,13 +24,14 @@ import java.time.Instant
  * Adaptador de `GET /tickers?symbols=BTC-BRL` do Mercado Bitcoin (API v4; research.md R-12).
  *
  * Toda falha vira valor, nunca exceção: tempo esgotado, falha de rede, status diferente de 200,
- * corpo que não é a lista esperada, par diferente de `BTC-BRL`, preço não numérico, zero ou
- * negativo e `buy > sell`. 403 e 429 são [QuoteSourceFailure.Blocked]; o resto,
- * [QuoteSourceFailure.Unavailable]. Não implementa a porta `QuoteProvider`: os casos de uso só
- * chegam à fonte pelo [LiveQuoteGate], que converte toda falha em `QuoteUnavailable`.
+ * corpo que não é a lista esperada, par diferente de `BTC-BRL`, preço não numérico e preços que o
+ * domínio recusa ([Quote.fromSource]: zero, negativo ou `buy > sell` nos valores crus). 403 e 429
+ * são [QuoteSourceFailure.Blocked]; o resto, [QuoteSourceFailure.Unavailable]. Não implementa a
+ * porta `QuoteProvider`: os casos de uso só chegam à fonte pelo [LiveQuoteGate], que converte toda
+ * falha em `QuoteUnavailable`.
  *
- * `buy` é o preço pelo qual a fonte compra e `sell` o preço pelo qual ela vende; os dois são
- * convertidos para 2 casas, arredondando para baixo (FR-049).
+ * `buy` é o preço pelo qual a fonte compra e `sell` o preço pelo qual ela vende; o domínio os
+ * converte para 2 casas, arredondando para baixo (FR-049).
  */
 class MercadoBitcoinQuoteProvider(
     settings: Settings,
@@ -104,25 +103,29 @@ class MercadoBitcoinQuoteProvider(
         receivedAt: Instant,
     ): Outcome<Quote, QuoteSourceFailure> {
         val ticker = firstTicker(body)
-        val buy = price(ticker?.text("buy"))
-        val sell = price(ticker?.text("sell"))
+        val buy = ticker?.text("buy")?.toBigDecimalOrNull()
+        val sell = ticker?.text("sell")?.toBigDecimalOrNull()
         val quotedAt = ticker?.let { quotedAt(it["date"], receivedAt) }
-        val quote =
-            if (buy != null && sell != null && quotedAt != null) {
-                (Quote.of(buy, sell, quotedAt, receivedAt) as? Outcome.Success)?.value
-            } else {
-                null
-            }
         return when {
             ticker == null -> invalid("corpo não é a lista de tickers")
             ticker.text("pair") != PAIR -> invalid("par diferente de $PAIR")
-            buy == null -> invalid("preço de compra inválido")
-            sell == null -> invalid("preço de venda inválido")
+            buy == null -> invalid("preço de compra não numérico")
+            sell == null -> invalid("preço de venda não numérico")
             quotedAt == null -> invalid("data inválida")
-            quote == null -> invalid("preço de compra maior que o de venda")
-            else -> Outcome.Success(quote)
+            else -> fromSource(buy, sell, quotedAt, receivedAt)
         }
     }
+
+    private fun fromSource(
+        buy: BigDecimal,
+        sell: BigDecimal,
+        quotedAt: Instant,
+        receivedAt: Instant,
+    ): Outcome<Quote, QuoteSourceFailure> =
+        when (val quote = Quote.fromSource(buy, sell, quotedAt, receivedAt)) {
+            is Outcome.Success -> quote
+            is Outcome.Failure -> invalid("preços recusados ($buy, $sell): ${quote.error}")
+        }
 
     private fun firstTicker(body: String): JsonObject? =
         try {
@@ -138,11 +141,6 @@ class MercadoBitcoinQuoteProvider(
 
     private fun JsonObject.text(name: String): String? =
         (this[name] as? JsonPrimitive)?.takeUnless { it is JsonNull }?.content
-
-    private fun price(text: String?): BitcoinPrice? {
-        val value = text?.toBigDecimalOrNull() ?: return null
-        return (BitcoinPrice.of(value.setScale(BitcoinPrice.SCALE, RoundingMode.DOWN)) as? Outcome.Success)?.value
-    }
 
     /**
      * `date` é documentado em nanossegundos, mas chega em segundos (research.md R-12): 16 dígitos ou

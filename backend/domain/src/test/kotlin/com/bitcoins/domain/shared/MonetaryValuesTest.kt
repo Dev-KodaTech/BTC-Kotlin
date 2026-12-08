@@ -3,7 +3,6 @@ package com.bitcoins.domain.shared
 import java.math.BigDecimal
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
 
 class MonetaryValuesTest {
     @Test
@@ -41,10 +40,8 @@ class MonetaryValuesTest {
     }
 
     @Test
-    fun `BitcoinAmount soma e subtrai sem ficar negativo`() {
+    fun `BitcoinAmount soma sem perder casas`() {
         assertEquals(btc("0.00300000"), btc("0.001") + btc("0.002"))
-        assertEquals(Outcome.Success(btc("0.001")), btc("0.003") - btc("0.002"))
-        assertIs<Outcome.Failure<MonetaryValueError>>(btc("0.001") - btc("0.002"))
     }
 
     @Test
@@ -76,7 +73,6 @@ class MonetaryValuesTest {
     @Test
     fun `comparacao segue o valor numerico`() {
         assertEquals(true, money("10.00") > money("9.99"))
-        assertEquals(true, btc("0.00000002") > btc("0.00000001"))
     }
 
     private fun money(value: String): Money = (Money.of(BigDecimal(value)) as Outcome.Success).value

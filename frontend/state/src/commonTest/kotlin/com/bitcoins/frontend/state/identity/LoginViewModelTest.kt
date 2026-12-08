@@ -54,10 +54,22 @@ class LoginViewModelTest {
 
             assertEquals(listOf(LoginRequest("ana@exemplo.com", "senha-segura")), api.loginRequests)
             assertEquals(
-                SessionState.Active("jwt", Instant.parse("2026-12-07T19:30:00Z"), "Ana Souza"),
+                SessionState.Active("jwt", Instant.parse("2026-12-07T19:30:00Z"), "Ana Souza", "ana@exemplo.com"),
                 sessionStore.state.value,
             )
             assertNull(viewModel.state.value.error)
+        }
+
+    @Test
+    fun theSessionIdentifiesTheCustomerByTheEmailSentInTheLogin() =
+        runTest {
+            // O email identifica o cliente nas chaves de idempotência pendentes (FR-055).
+            fill(email = " Ana@Exemplo.com ")
+
+            viewModel.submit()
+            viewModel.onEmailChange("outro@exemplo.com")
+
+            assertEquals("ana@exemplo.com", sessionStore.customerEmail())
         }
 
     @Test
@@ -94,6 +106,43 @@ class LoginViewModelTest {
             viewModel.submit()
 
             assertEquals(ErrorCode.LOGIN_TEMPORARILY_BLOCKED.message, viewModel.state.value.error)
+            assertEquals(SessionState.Anonymous, sessionStore.state.value)
+        }
+
+    @Test
+    fun internalErrorShowsTheRequestIdToReportToSupport() =
+        runTest {
+            api.loginResult = apiError(ErrorCode.INTERNAL_ERROR)
+            fill()
+
+            viewModel.submit()
+
+            assertEquals(
+                "Erro inesperado. Informe o código da requisição ao suporte. Código da requisição: req-1",
+                viewModel.state.value.error,
+            )
+        }
+
+    @Test
+    fun serviceUnavailableShowsTheApiMessage() =
+        runTest {
+            api.loginResult = apiError(ErrorCode.SERVICE_UNAVAILABLE)
+            fill()
+
+            viewModel.submit()
+
+            assertEquals(ErrorCode.SERVICE_UNAVAILABLE.message, viewModel.state.value.error)
+        }
+
+    @Test
+    fun aCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
+        runTest {
+            api.loginResult = apiError(ErrorCode.UNAUTHENTICATED)
+            fill()
+
+            viewModel.submit()
+
+            assertEquals(UiMessages.UNEXPECTED_RESPONSE, viewModel.state.value.error)
             assertEquals(SessionState.Anonymous, sessionStore.state.value)
         }
 

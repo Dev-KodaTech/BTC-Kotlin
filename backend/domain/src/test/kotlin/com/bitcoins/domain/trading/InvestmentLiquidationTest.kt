@@ -64,7 +64,8 @@ class InvestmentLiquidationTest {
         assertEquals(listOf(i1.id, i2.id), liquidation.liquidated.map { it.id })
         assertTrue(liquidation.liquidated.all { it.status == InvestmentStatus.LIQUIDATED && it.liquidatedAt == now })
 
-        val reinvestment = assertIs<Investment>(liquidation.reinvestment)
+        assertEquals(i2.id, liquidation.reinvestment?.source)
+        val reinvestment = assertIs<Reinvestment>(liquidation.reinvestment).investment
         assertEquals(reinvestmentId, reinvestment.id)
         assertEquals(customerId, reinvestment.customerId)
         assertEquals(InvestmentOrigin.REINVESTMENT, reinvestment.origin)
@@ -141,7 +142,7 @@ class InvestmentLiquidationTest {
         assertEquals(money("99.99"), redemption.redeemedAmount)
         assertEquals(money("99.99"), liquidation.totalRedeemed)
         assertTrue(liquidation.totalRedeemed < money("100.00"))
-        assertEquals(btc("0.00970000"), liquidation.reinvestment?.quantity)
+        assertEquals(btc("0.00970000"), liquidation.reinvestment?.investment?.quantity)
     }
 
     @Test
@@ -172,7 +173,7 @@ class InvestmentLiquidationTest {
         val liquidation = liquidate(listOf(i1, i2), requested = "500.00", buy = "301234.56")
 
         val reached = liquidation.liquidated.fold(BitcoinAmount.ZERO) { sum, investment -> sum + investment.quantity }
-        val reinvested = liquidation.reinvestment?.quantity ?: BitcoinAmount.ZERO
+        val reinvested = liquidation.reinvestment?.investment?.quantity ?: BitcoinAmount.ZERO
         assertEquals(reached, liquidation.soldQuantity + reinvested)
     }
 
@@ -191,7 +192,7 @@ class InvestmentLiquidationTest {
             ),
             liquidation.redemptions,
         )
-        assertEquals(btc("0.00080000"), liquidation.reinvestment?.quantity)
+        assertEquals(btc("0.00080000"), liquidation.reinvestment?.investment?.quantity)
     }
 
     @Test
@@ -233,6 +234,33 @@ class InvestmentLiquidationTest {
     }
 
     @Test
+    fun `investimento que vale exatamente o restante e vendido inteiro e o seguinte nao e tocado`() {
+        val i1 = open(1, "2026-01-01T12:00:00Z", quantity = "0.00100000", price = "400000.00")
+        val i2 = open(2, "2026-01-02T12:00:00Z", quantity = "0.00100000", price = "450000.00")
+        val i3 = open(3, "2026-01-03T12:00:00Z", quantity = "0.00100000", price = "450000.00")
+
+        val liquidation = liquidate(listOf(i1, i2, i3), requested = "1000.00", buy = "500000.00")
+
+        assertEquals(listOf(i1.id, i2.id), liquidation.liquidated.map { it.id })
+        assertEquals(listOf(btc("0.00100000"), btc("0.00100000")), liquidation.redemptions.map { it.soldQuantity })
+        assertNull(liquidation.reinvestment)
+        assertEquals(0, reinvestmentIds)
+    }
+
+    @Test
+    fun `parcela que nao cabe sempre deixa sobra positiva, ainda que de 1 satoshi`() {
+        // Vale floor2(0,00100001 × 500.000) = 500,00 e o pedido é 499,99: vende 0,00099998 e sobra 0,00000003.
+        val only = open(1, "2026-01-01T12:00:00Z", quantity = "0.00100001", price = "500000.00")
+
+        val liquidation = liquidate(listOf(only), requested = "499.99", buy = "500000.00")
+
+        assertEquals(btc("0.00099998"), liquidation.soldQuantity)
+        val reinvested = assertIs<Reinvestment>(liquidation.reinvestment).investment
+        assertEquals(btc("0.00000003"), reinvested.quantity)
+        assertEquals(only.quantity, liquidation.soldQuantity + reinvested.quantity)
+    }
+
+    @Test
     fun `posicao vazia recusa qualquer valor com AmountExceedsPosition`() {
         assertEquals(
             Outcome.Failure(AmountExceedsPosition),
@@ -246,7 +274,7 @@ class InvestmentLiquidationTest {
         buy: String,
     ): Liquidation =
         assertIs<Outcome.Success<Liquidation>>(
-            InvestmentPosition(investments).executeLiquidation(amount(requested), quote(buy), now, ::nextId),
+            position(investments).executeLiquidation(amount(requested), quote(buy), now, ::nextId),
         ).value
 
     private fun nextId(): InvestmentId {
@@ -254,7 +282,10 @@ class InvestmentLiquidationTest {
         return reinvestmentId
     }
 
-    private fun position(vararg investments: Investment): InvestmentPosition = InvestmentPosition(investments.toList())
+    private fun position(vararg investments: Investment): InvestmentPosition = position(investments.toList())
+
+    private fun position(investments: List<Investment>): InvestmentPosition =
+        assertIs<Outcome.Success<InvestmentPosition>>(InvestmentPosition.of(investments)).value
 
     private fun open(
         index: Long,

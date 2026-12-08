@@ -2,9 +2,11 @@ package com.bitcoins.application.trading
 
 import com.bitcoins.application.quotation.CurrentQuote
 import com.bitcoins.application.quotation.GetCurrentQuote
+import com.bitcoins.application.quotation.GetCurrentQuoteError
 import com.bitcoins.domain.shared.CustomerId
 import com.bitcoins.domain.shared.Money
 import com.bitcoins.domain.shared.Outcome
+import com.bitcoins.domain.shared.flatMap
 import com.bitcoins.domain.trading.Investment
 import com.bitcoins.domain.trading.InvestmentPosition
 import com.bitcoins.domain.trading.VariationPercent
@@ -36,13 +38,26 @@ class GetPosition(
     private val getCurrentQuote: GetCurrentQuote,
 ) {
     operator fun invoke(customerId: CustomerId): Outcome<Position, GetPositionError> {
-        val open =
-            when (val read = investments.findOpen(customerId)) {
+        val position =
+            when (val read = investments.findOpen(customerId).flatMap(InvestmentPosition::of)) {
                 is Outcome.Success -> read.value
+
+                // Repositório fora do ar, ou investimento não aberto entre os abertos (dado inconsistente).
                 is Outcome.Failure -> return Outcome.Failure(GetPositionError.ServiceUnavailable)
             }
-        val position = InvestmentPosition(open)
-        val quote = (getCurrentQuote() as? Outcome.Success)?.value
+        val quote =
+            when (val current = getCurrentQuote()) {
+                is Outcome.Success -> {
+                    current.value
+                }
+
+                is Outcome.Failure -> {
+                    when (current.error) {
+                        // Fonte fora do ar e nenhuma cotação conhecida: a posição sai sem avaliação (FR-029).
+                        GetCurrentQuoteError.QuoteUnavailable -> null
+                    }
+                }
+            }
         val entries =
             if (quote == null) {
                 position.investments.map { PositionEntry(it, variationPercent = null, currentGrossValue = null) }

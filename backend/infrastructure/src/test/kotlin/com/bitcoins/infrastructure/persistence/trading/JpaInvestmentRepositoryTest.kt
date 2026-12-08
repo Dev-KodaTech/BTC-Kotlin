@@ -142,11 +142,11 @@ class JpaInvestmentRepositoryTest : InfrastructureTestBase() {
                 liquidation.liquidated
                     .map(investments::liquidate)
                     .firstOrNull { it is Outcome.Failure }
-                    ?: investments.add(liquidation.reinvestment!!)
+                    ?: investments.add(liquidation.reinvestment!!.investment)
             }
 
         assertEquals(Outcome.Success(Unit), written)
-        val reinvestment = liquidation.reinvestment!!
+        val reinvestment = liquidation.reinvestment!!.investment
         assertEquals(Outcome.Success(listOf(reinvestment)), investments.findOpen(ana))
         assertEquals(InvestmentOrigin.REINVESTMENT, reinvestment.origin)
         listOf(first, second).forEach {
@@ -219,7 +219,9 @@ class JpaInvestmentRepositoryTest : InfrastructureTestBase() {
         val quote = (Quote.of(price, price, at, at) as Outcome.Success).value
         val requested = (OperationAmount.of(BigDecimal(amount)) as Outcome.Success).value
         val result =
-            InvestmentPosition(open).executeLiquidation(requested, quote, at) { InvestmentId(UUID.randomUUID()) }
+            (InvestmentPosition.of(open) as Outcome.Success).value.executeLiquidation(requested, quote, at) {
+                InvestmentId(UUID.randomUUID())
+            }
         return assertIs<Outcome.Success<Liquidation>>(result).value
     }
 

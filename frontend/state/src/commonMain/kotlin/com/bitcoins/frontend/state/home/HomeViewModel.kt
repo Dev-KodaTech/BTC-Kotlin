@@ -7,7 +7,8 @@ import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.QuotationApi
 import com.bitcoins.frontend.data.TradingApi
 import com.bitcoins.frontend.state.UiMessages
-import com.bitcoins.frontend.state.brDate
+import com.bitcoins.frontend.state.formatDate
+import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.DailyVolumeResponse
 import com.bitcoins.shared.contracts.QuoteResponse
@@ -17,7 +18,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.time.Instant
 
 /**
  * Estado da tela inicial. [balance] já formatado em reais; `null` enquanto não houver saldo lido.
@@ -101,7 +101,7 @@ class HomeViewModel(
                 }
 
                 is ApiResult.ApiFailure -> {
-                    done.copy(error = result.error.message)
+                    done.copy(error = UiMessages.queryFailure(result.error))
                 }
 
                 ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
@@ -121,11 +121,12 @@ class HomeViewModel(
                         result.value.toQuoteUiState()
                     }
 
+                    // Sem cotação nenhuma, nem a última conhecida (FR-018): a anterior deixa de valer.
                     is ApiResult.ApiFailure -> {
-                        if (result.error.code == ErrorCode.QUOTE_UNAVAILABLE || previous == null) {
+                        if (result.error.code == ErrorCode.QUOTE_UNAVAILABLE) {
                             QuoteUiState.Unavailable(result.error.message)
                         } else {
-                            previous
+                            previous ?: QuoteUiState.Unavailable(UiMessages.queryFailure(result.error))
                         }
                     }
 
@@ -148,7 +149,7 @@ class HomeViewModel(
                     }
 
                     is ApiResult.ApiFailure -> {
-                        previous ?: VolumeUiState.Unavailable(result.error.message)
+                        previous ?: VolumeUiState.Unavailable(UiMessages.queryFailure(result.error))
                     }
 
                     ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
@@ -163,7 +164,7 @@ class HomeViewModel(
 /** Volume da API como a interface o mostra: data em `dd/MM/aaaa` e quantidades em bitcoin. */
 fun DailyVolumeResponse.toVolumeUiState(): VolumeUiState.Available =
     VolumeUiState.Available(
-        date = brDate(date),
+        date = formatDate(date),
         bought = BrFormat.bitcoin(boughtBtc),
         sold = BrFormat.bitcoin(soldBtc),
     )
@@ -173,6 +174,6 @@ fun QuoteResponse.toQuoteUiState(): QuoteUiState.Available =
     QuoteUiState.Available(
         buyPrice = BrFormat.reais(buyPrice),
         sellPrice = BrFormat.reais(sellPrice),
-        quotedAt = runCatching { BrFormat.dateTime(Instant.parse(quotedAt)) }.getOrDefault(quotedAt),
+        quotedAt = formatDateTime(quotedAt),
         stale = stale,
     )

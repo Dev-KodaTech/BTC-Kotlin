@@ -117,20 +117,35 @@ class PurchaseBitcoin(
             .of(command.amount)
             .mapError<_, _, PurchaseError> { PurchaseError.InvalidAmount(it) }
             .flatMap { amount ->
-                quotes
-                    .fetchLive()
-                    .mapError<_, _, PurchaseError> { PurchaseError.QuoteUnavailable }
-                    .flatMap { quote ->
+                when (val live = quotes.fetchLive()) {
+                    is Outcome.Success -> {
                         transactions.inTransaction(PurchaseError.ServiceUnavailable) {
-                            purchase(command, amount, quote)
+                            underLock(command, amount) { account, request ->
+                                execute(command, account, amount, live.value, request)
+                            }
                         }
                     }
+
+                    // Sem cotação, a compra não pode ser executada; mas um pedido repetido cuja primeira
+                    // execução já foi efetivada devolve o resultado gravado (FR-055). A chave é lida com
+                    // a conta travada, como em qualquer pedido: uma primeira execução ainda em andamento
+                    // é esperada até 5 s e, além disso, responde OperationInProgress, e não uma recusa.
+                    is Outcome.Failure -> {
+                        transactions.inTransaction(PurchaseError.ServiceUnavailable) {
+                            underLock(command, amount) { _, _ -> Outcome.Failure(PurchaseError.QuoteUnavailable) }
+                        }
+                    }
+                }
             }
 
-    private fun purchase(
+    /**
+     * Trava a conta e procura a chave de idempotência: pedido repetido devolve o resultado gravado,
+     * chave de outro pedido é recusada e chave livre segue para [onNewRequest].
+     */
+    private fun underLock(
         command: PurchaseCommand,
         amount: OperationAmount,
-        quote: Quote,
+        onNewRequest: (Account, IdempotentRequest) -> Outcome<PurchaseResult, PurchaseError>,
     ): Outcome<PurchaseResult, PurchaseError> =
         accounts
             .findForUpdate(command.customerId)
@@ -141,7 +156,7 @@ class PurchaseBitcoin(
                     when (val decision = prior.against(request)) {
                         is PriorRequest.Same -> Outcome.Success(decision.result.copy(replayed = true))
                         PriorRequest.Different -> Outcome.Failure(PurchaseError.IdempotencyKeyReused)
-                        PriorRequest.None -> execute(command, account, amount, quote, request)
+                        PriorRequest.None -> onNewRequest(account, request)
                     }
                 }
             }

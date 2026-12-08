@@ -14,15 +14,20 @@ import java.util.UUID
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import org.springframework.kafka.KafkaException as SpringKafkaException
 
 /**
  * Publica no Kafka os eventos gravados na outbox (plan.md, Notificações). Roda em todas as
- * réplicas, mas só uma publica por vez: cada execução tenta um advisory lock da transação e, se
- * outra réplica já o tem, não faz nada. Com um único publicador, os eventos saem na ordem de
- * `sequence`. `published_at` só é gravado depois da confirmação do Kafka; com o Kafka fora do ar, o
- * evento continua pendente e é publicado na próxima execução.
+ * réplicas, sem lock distribuído: cada execução trava o seu lote com `FOR UPDATE SKIP LOCKED`, de
+ * modo que duas réplicas nunca publicam o mesmo evento. `published_at` só é gravado depois da
+ * confirmação do Kafka; com o Kafka fora do ar, o evento continua pendente e é publicado numa
+ * próxima execução.
  *
- * A publicação para no primeiro envio que falha, preservando a ordem dos eventos de cada cliente.
+ * A publicação do lote para no primeiro envio que falha. Toda falha do Kafka é convertida aqui,
+ * na fronteira, e nunca atravessa a transação: os eventos já confirmados no lote são marcados.
+ *
+ * A ordem dos eventos de um cliente só é preservada dentro de uma réplica: réplicas diferentes
+ * publicam lotes disjuntos em paralelo. Isso é aceito para emails informativos (docs/adr/0003).
  */
 class OutboxRelay(
     private val jdbc: JdbcTemplate,
@@ -44,7 +49,6 @@ class OutboxRelay(
     fun publishPending(): Int =
         guarded("publicar a outbox") {
             transactions.execute {
-                if (!acquirePublisherLock()) return@execute 0
                 val pending =
                     jdbc.query(
                         """
@@ -69,10 +73,6 @@ class OutboxRelay(
             } ?: 0
         }
 
-    /** Lock liberado no fim da transação; `false` se outra réplica está publicando. */
-    private fun acquirePublisherLock(): Boolean =
-        jdbc.queryForObject("SELECT pg_try_advisory_xact_lock(?)", Boolean::class.java, PUBLISHER_LOCK_KEY) == true
-
     /** Remove os eventos publicados há mais de [RETENTION]; devolve quantos foram removidos. */
     fun purgePublished(): Int =
         guarded("expurgar a outbox") {
@@ -96,6 +96,9 @@ class OutboxRelay(
         } catch (exception: TimeoutException) {
             unpublished(event, exception)
         } catch (exception: KafkaException) {
+            unpublished(event, exception)
+        } catch (exception: SpringKafkaException) {
+            // KafkaTemplate.send embrulha as falhas do produtor (metadados, serialização) nesta exceção.
             unpublished(event, exception)
         } catch (exception: InterruptedException) {
             Thread.currentThread().interrupt()
@@ -135,9 +138,6 @@ class OutboxRelay(
 
     companion object {
         const val BATCH_SIZE = 100
-
-        /** Chave do advisory lock do publicador da outbox (única no banco). */
-        const val PUBLISHER_LOCK_KEY = 0x0B7C_0001L
 
         /** Espera máxima pela confirmação do Kafka de cada evento. */
         val DEFAULT_SEND_TIMEOUT: Duration = Duration.ofSeconds(5)

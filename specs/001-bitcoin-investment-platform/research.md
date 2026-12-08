@@ -106,7 +106,7 @@ Fonte: https://repo1.maven.org/maven2/org/springframework/boot/spring-boot-depen
 | `org.jetbrains.compose.material3:material3` | 1.13.0 |
 | `org.jetbrains.androidx.lifecycle:lifecycle-viewmodel-compose` | 2.11.0 |
 | `org.jetbrains.androidx.navigation:navigation-compose` | 2.10.0 |
-| Ktor Client (`core`, `js`, `content-negotiation`, `serialization-kotlinx-json`) | 3.6.2 |
+| Ktor Client (`core`, `js`; o JSON é feito pelo `ApiJson` de `/shared`, sem `content-negotiation`) | 3.6.2 |
 | kotlinx-datetime | 0.8.0 |
 | `@js-joda/timezone` (npm, somente `wasmJsMain`) | 3.2.1 |
 | Turbine (teste) | 1.2.1 |

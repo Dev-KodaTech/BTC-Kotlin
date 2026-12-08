@@ -1,11 +1,14 @@
 package com.bitcoins.frontend.state.trading
 
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.FakeAccountApi
 import com.bitcoins.frontend.state.home.FakeQuotationApi
 import com.bitcoins.frontend.state.home.QuoteUiState
+import com.bitcoins.frontend.state.identity.MemorySessionStorage
 import com.bitcoins.frontend.state.identity.apiError
+import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
@@ -29,12 +32,15 @@ class PurchaseViewModelTest {
     private val accounts = FakeAccountApi()
     private val quotes = FakeQuotationApi()
     private var generatedKeys = 0
+    private val storage = MemorySessionStorage()
+    private var customer: String? = "ana@exemplo.com"
+    private val pending = PendingRequests(storage, { customer }) { "chave-${generatedKeys++}" }
     private lateinit var viewModel: PurchaseViewModel
 
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = PurchaseViewModel(trading, accounts, quotes) { "chave-${generatedKeys++}" }
+        viewModel = PurchaseViewModel(trading, accounts, quotes, pending)
     }
 
     @AfterTest
@@ -77,7 +83,7 @@ class PurchaseViewModelTest {
         runTest {
             viewModel.refresh()
 
-            viewModel.onAmountChange("500.00")
+            viewModel.onAmountChange("500,00")
 
             // Nada é calculado no cliente: sem confirmação até a resposta da API (plan.md, Sem estimativa).
             assertNull(viewModel.state.value.confirmation)
@@ -88,7 +94,7 @@ class PurchaseViewModelTest {
     fun successShowsTheResultFromTheApiAndUpdatesTheBalance() =
         runTest {
             viewModel.refresh()
-            viewModel.onAmountChange("500.00")
+            viewModel.onAmountChange("500,00")
 
             viewModel.submit()
 
@@ -114,16 +120,17 @@ class PurchaseViewModelTest {
         runTest {
             val cases =
                 mapOf(
-                    "" to FieldErrorCode.REQUIRED,
-                    "10,50" to FieldErrorCode.INVALID_AMOUNT_FORMAT,
-                    "0" to FieldErrorCode.AMOUNT_NOT_POSITIVE,
-                    "10.001" to FieldErrorCode.AMOUNT_TOO_MANY_DECIMALS,
-                    "10000000.01" to FieldErrorCode.AMOUNT_ABOVE_LIMIT,
+                    "" to FieldErrorCode.REQUIRED.message,
+                    "10.50" to BrInput.INVALID_AMOUNT_FORMAT,
+                    "0" to FieldErrorCode.AMOUNT_NOT_POSITIVE.message,
+                    "-1" to FieldErrorCode.AMOUNT_NOT_POSITIVE.message,
+                    "10,001" to FieldErrorCode.AMOUNT_TOO_MANY_DECIMALS.message,
+                    "10.000.000,01" to FieldErrorCode.AMOUNT_ABOVE_LIMIT.message,
                 )
-            cases.forEach { (amount, code) ->
+            cases.forEach { (amount, message) ->
                 viewModel.onAmountChange(amount)
                 viewModel.submit()
-                assertEquals(code.message, viewModel.state.value.amountError, "valor: $amount")
+                assertEquals(message, viewModel.state.value.amountError, "valor: $amount")
             }
             assertEquals(emptyList(), trading.purchaseRequests)
         }
@@ -152,7 +159,6 @@ class PurchaseViewModelTest {
                     ErrorCode.OPERATION_IN_PROGRESS,
                     ErrorCode.IDEMPOTENCY_KEY_REUSED,
                     ErrorCode.SERVICE_UNAVAILABLE,
-                    ErrorCode.INTERNAL_ERROR,
                 )
             refusals.forEach { code ->
                 viewModel.onAmountChange("100")
@@ -178,6 +184,32 @@ class PurchaseViewModelTest {
             viewModel.submit()
 
             assertEquals(QuoteUiState.Unavailable(ErrorCode.QUOTE_UNAVAILABLE.message), viewModel.state.value.quote)
+        }
+
+    @Test
+    fun validationFailedOnTheIdempotencyKeyShowsTheFieldMessage() =
+        runTest {
+            trading.purchaseResult = apiError(ErrorCode.VALIDATION_FAILED, "Idempotency-Key" to FieldErrorCode.REQUIRED)
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+
+            assertNull(viewModel.state.value.amountError)
+            assertEquals(
+                "${ErrorCode.VALIDATION_FAILED.message} Idempotency-Key: ${FieldErrorCode.REQUIRED.message}",
+                viewModel.state.value.error,
+            )
+        }
+
+    @Test
+    fun aCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
+        runTest {
+            trading.purchaseResult = apiError(ErrorCode.AMOUNT_EXCEEDS_POSITION)
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+
+            assertEquals(UiMessages.UNEXPECTED_RESPONSE, viewModel.state.value.error)
         }
 
     @Test
@@ -221,6 +253,52 @@ class PurchaseViewModelTest {
         }
 
     @Test
+    fun thePendingKeySurvivesLeavingTheScreenOrReloadingThePage() =
+        runTest {
+            viewModel.onAmountChange("100")
+            trading.purchaseResult = ApiResult.NetworkFailure
+            viewModel.submit()
+
+            // Nova tela (voltar ao início, recarregar a página): outro ViewModel, o mesmo armazenamento da sessão.
+            val again =
+                PurchaseViewModel(
+                    trading,
+                    accounts,
+                    quotes,
+                    PendingRequests(storage, { customer }) { "chave-${generatedKeys++}" },
+                )
+            again.onAmountChange("100,00")
+            trading.purchaseResult = ApiResult.Success(FakeTradingApi.purchase)
+            again.submit()
+
+            assertEquals(listOf("chave-0", "chave-0"), trading.purchaseKeys)
+        }
+
+    @Test
+    fun anotherCustomerInTheSameTabDoesNotTakeThePendingKey() =
+        runTest {
+            // A compra de R$ 100,00 de Ana fica sem resposta conclusiva; Ana sai e Bruno entra na mesma aba
+            // e compra R$ 100,00 com chave própria. Ao entrar de novo, Ana repete o pedido com a chave
+            // original, e a operação não é feita duas vezes (FR-055).
+            viewModel.onAmountChange("100")
+            trading.purchaseResult = ApiResult.NetworkFailure
+            viewModel.submit()
+
+            customer = "bruno@exemplo.com"
+            val bruno = PurchaseViewModel(trading, accounts, quotes, pending)
+            bruno.onAmountChange("100")
+            trading.purchaseResult = ApiResult.Success(FakeTradingApi.purchase)
+            bruno.submit()
+
+            customer = "ana@exemplo.com"
+            val ana = PurchaseViewModel(trading, accounts, quotes, pending)
+            ana.onAmountChange("100")
+            ana.submit()
+
+            assertEquals(listOf("chave-0", "chave-1", "chave-0"), trading.purchaseKeys)
+        }
+
+    @Test
     fun withoutAConclusiveAnswerTheRetryReusesTheKey() =
         runTest {
             val inconclusive =
@@ -228,6 +306,8 @@ class PurchaseViewModelTest {
                     ApiResult.NetworkFailure,
                     ApiResult.UnexpectedResponse(502),
                     apiError(ErrorCode.OPERATION_IN_PROGRESS),
+                    apiError(ErrorCode.SERVICE_UNAVAILABLE),
+                    apiError(ErrorCode.INTERNAL_ERROR),
                 )
             inconclusive.forEach { failure ->
                 trading.purchaseKeys.clear()
@@ -244,7 +324,7 @@ class PurchaseViewModelTest {
         }
 
     @Test
-    fun aRefusalOrAChangedAmountDiscardsTheKey() =
+    fun aRefusalDiscardsTheKeyAndAnotherAmountGetsItsOwn() =
         runTest {
             viewModel.onAmountChange("100")
             trading.purchaseResult = apiError(ErrorCode.INSUFFICIENT_BALANCE)
@@ -255,8 +335,46 @@ class PurchaseViewModelTest {
             viewModel.submit()
             viewModel.onAmountChange("150")
             viewModel.submit()
+            viewModel.onAmountChange("100")
+            viewModel.submit()
 
-            assertEquals(listOf("chave-0", "chave-1", "chave-2", "chave-3"), trading.purchaseKeys)
+            assertEquals(listOf("chave-0", "chave-1", "chave-2", "chave-3", "chave-2"), trading.purchaseKeys)
+        }
+
+    @Test
+    fun anotherAmountDoesNotOverwriteThePendingKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            trading.purchaseResult = ApiResult.NetworkFailure
+            viewModel.submit()
+
+            viewModel.onAmountChange("200")
+            trading.purchaseResult = ApiResult.Success(FakeTradingApi.purchase)
+            viewModel.submit()
+
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+            // Concluído com sucesso, o próximo pedido do mesmo valor é um pedido novo.
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+
+            assertEquals(listOf("chave-0", "chave-1", "chave-0", "chave-2"), trading.purchaseKeys)
+        }
+
+    @Test
+    fun internalErrorShowsTheRequestIdAndKeepsTheKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            trading.purchaseResult = apiError(ErrorCode.INTERNAL_ERROR)
+
+            viewModel.submit()
+
+            assertEquals(
+                "Erro inesperado. Informe o código da requisição ao suporte. Código da requisição: req-1",
+                viewModel.state.value.error,
+            )
+            viewModel.submit()
+            assertEquals(listOf("chave-0", "chave-0"), trading.purchaseKeys)
         }
 
     @Test

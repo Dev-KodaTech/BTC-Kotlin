@@ -3,6 +3,7 @@ package com.bitcoins.domain.quotation
 import com.bitcoins.domain.shared.BitcoinPrice
 import com.bitcoins.domain.shared.Outcome
 import java.math.BigDecimal
+import java.time.Duration
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -12,6 +13,8 @@ import kotlin.test.assertTrue
 
 /** Marca de 10 minutos (data-model.md seção 1) e ponto do histórico (seção 2.6; FR-044 a FR-047). */
 class TenMinuteMarkTest {
+    private val tenMinutes = Duration.ofMinutes(10)
+
     @Test
     fun `instante ja na marca e a propria marca`() {
         val at = Instant.parse("2026-12-07T11:10:00Z") // 08:10 em São Paulo
@@ -69,7 +72,7 @@ class TenMinuteMarkTest {
         val later = TenMinuteMark.containing(Instant.parse("2026-12-07T11:20:00Z"))
 
         assertTrue(earlier < later)
-        assertEquals(later, earlier.next())
+        assertEquals(later, TenMinuteMark.containing(earlier.instant.plus(tenMinutes)))
     }
 
     @Test
@@ -99,14 +102,17 @@ class TenMinuteMarkTest {
         val now = Instant.parse("2026-12-07T11:10:00Z")
         val window = QuoteHistoryWindow.last24Hours(now)
 
-        assertFalse(window.contains(TenMinuteMark.containing(Instant.parse("2026-12-06T11:10:00Z"))))
-        assertTrue(window.contains(TenMinuteMark.containing(Instant.parse("2026-12-06T11:20:00Z"))))
-        assertTrue(window.contains(TenMinuteMark.containing(now)))
+        fun inWindow(mark: TenMinuteMark) = mark.instant > window.after && mark.instant <= window.until
+
+        assertFalse(inWindow(TenMinuteMark.containing(Instant.parse("2026-12-06T11:10:00Z"))))
+        assertTrue(inWindow(TenMinuteMark.containing(Instant.parse("2026-12-06T11:20:00Z"))))
+        assertTrue(inWindow(TenMinuteMark.containing(now)))
         val marks =
-            generateSequence(TenMinuteMark.containing(Instant.parse("2026-12-06T00:00:00Z"))) { it.next() }
-                .takeWhile { it.instant <= now }
-                .count(window::contains)
-        assertEquals(QuoteHistoryWindow.MAX_POINTS, marks)
+            generateSequence(Instant.parse("2026-12-06T00:00:00Z")) { it.plus(tenMinutes) }
+                .takeWhile { it <= now }
+                .map(TenMinuteMark::containing)
+                .count(::inWindow)
+        assertEquals(144, marks)
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.bitcoins.api.identity
 
 import com.bitcoins.api.error.ErrorResponseMapper
 import com.bitcoins.api.support.ApiDateTime
+import com.bitcoins.api.support.LogContext
 import com.bitcoins.api.support.toJsonBody
 import com.bitcoins.application.identity.RegisterCustomer
 import com.bitcoins.application.identity.RegisterCustomerCommand
@@ -38,7 +39,11 @@ class CustomerController(
             RegisterCustomerCommand(request.name.orEmpty(), request.email.orEmpty(), request.password.orEmpty())
         return registerCustomer(command).fold(
             onSuccess = { customer ->
-                MDC.putCloseable(CUSTOMER_ID, customer.id.toString()).use { logger.info("Cliente cadastrado") }
+                MDC
+                    .putCloseable(
+                        LogContext.CUSTOMER_ID,
+                        customer.id.toString(),
+                    ).use { logger.info("Cliente cadastrado") }
                 ResponseEntity
                     .status(HttpStatus.CREATED)
                     .body(customer.toResponse())
@@ -58,8 +63,4 @@ class CustomerController(
             email = email.value,
             registeredAt = ApiDateTime.format(registeredAt),
         )
-
-    companion object {
-        const val CUSTOMER_ID = "customerId"
-    }
 }

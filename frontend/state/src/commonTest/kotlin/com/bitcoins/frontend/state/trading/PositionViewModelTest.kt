@@ -169,6 +169,29 @@ class PositionViewModelTest {
         }
 
     @Test
+    fun internalErrorShowsTheRequestIdToReportToSupport() =
+        runTest {
+            trading.positionResult = apiError(ErrorCode.INTERNAL_ERROR)
+
+            viewModel.refresh()
+
+            assertEquals(
+                "Erro inesperado. Informe o código da requisição ao suporte. Código da requisição: req-1",
+                viewModel.state.value.error,
+            )
+        }
+
+    @Test
+    fun aCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
+        runTest {
+            trading.positionResult = apiError(ErrorCode.OPERATION_IN_PROGRESS)
+
+            viewModel.refresh()
+
+            assertEquals(UiMessages.UNEXPECTED_RESPONSE, viewModel.state.value.error)
+        }
+
+    @Test
     fun transportFailureKeepsTheLastPositionRead() =
         runTest {
             viewModel.refresh()

@@ -145,14 +145,8 @@ private fun SaleConfirmationCard(
     val values = MaterialTheme.typography.bodyLarge.tabular()
     BitcoinsCard(modifier = modifier, highlighted = true) {
         Text("Venda realizada", style = MaterialTheme.typography.titleMedium)
+        Text("Valor pedido: ${confirmation.requestedAmount}", style = values)
         Text("Valor resgatado: ${confirmation.redeemedAmount}", style = values)
-        if (confirmation.redeemedLessThanRequested) {
-            Text(
-                "Você pediu ${confirmation.requestedAmount}. O arredondamento para baixo da quantidade de " +
-                    "bitcoin e do valor resgatado creditou um pouco menos.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
         Text("Quantidade vendida: ${confirmation.btcQuantitySold}", style = values)
         Text("Preço do bitcoin: ${confirmation.price}", style = values)
         Text("Investimentos liquidados: ${confirmation.liquidatedInvestments}", style = values)

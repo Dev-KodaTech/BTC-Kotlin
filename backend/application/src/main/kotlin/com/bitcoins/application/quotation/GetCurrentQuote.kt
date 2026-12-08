@@ -17,30 +17,53 @@ data class CurrentQuote(
 /**
  * Cotação atual para as telas (FR-016 a FR-018; plan.md, Cotação): usa a cotação corrente em cache
  * se houver; senão vai à fonte e grava o cache; se a fonte falhar, devolve a última conhecida
- * sinalizada como defasada. Falha do cache nunca impede a resposta: só faz ir à fonte ou perder o
- * fallback. A última conhecida é gravada pelo adaptador da fonte, a cada resposta válida.
+ * sinalizada como defasada. A última conhecida é gravada pelo adaptador da fonte, a cada resposta
+ * válida.
+ *
+ * O cache é otimização (FR-017) e fallback (FR-018), nunca condição da resposta: cada falha dele é
+ * tratada aqui de forma explícita, sem virar erro para o cliente. O adaptador registra a falha da
+ * tecnologia em log ao convertê-la em [DependencyUnavailable].
  */
 class GetCurrentQuote(
     private val provider: QuoteProvider,
     private val cache: QuoteCache,
 ) {
-    operator fun invoke(): Outcome<CurrentQuote, GetCurrentQuoteError> {
-        cachedCurrent()?.let { return Outcome.Success(CurrentQuote(it, stale = false)) }
-        return when (val live = provider.fetchLive()) {
+    operator fun invoke(): Outcome<CurrentQuote, GetCurrentQuoteError> =
+        when (val cached = cache.current()) {
+            is Outcome.Success -> cached.value?.let { Outcome.Success(CurrentQuote(it, stale = false)) } ?: fromSource()
+
+            // Sem leitura do cache, a cotação corrente vem da fonte, como num cache vazio.
+            is Outcome.Failure -> fromSource()
+        }
+
+    private fun fromSource(): Outcome<CurrentQuote, GetCurrentQuoteError> =
+        when (val live = provider.fetchLive()) {
             is Outcome.Success -> {
-                cache.storeCurrent(live.value)
+                when (cache.storeCurrent(live.value)) {
+                    is Outcome.Success -> Unit
+
+                    // Sem gravar o cache, a próxima consulta volta à fonte; esta resposta não muda.
+                    is Outcome.Failure -> Unit
+                }
                 Outcome.Success(CurrentQuote(live.value, stale = false))
             }
 
             is Outcome.Failure -> {
-                lastKnown()
+                lastKnownAsStale()
+            }
+        }
+
+    private fun lastKnownAsStale(): Outcome<CurrentQuote, GetCurrentQuoteError> =
+        when (val lastKnown = cache.lastKnown()) {
+            is Outcome.Success -> {
+                lastKnown.value
                     ?.let { Outcome.Success(CurrentQuote(it, stale = true)) }
                     ?: Outcome.Failure(GetCurrentQuoteError.QuoteUnavailable)
             }
+
+            // Fonte e cache fora do ar: não há cotação conhecida que possa ser exibida (FR-018).
+            is Outcome.Failure -> {
+                Outcome.Failure(GetCurrentQuoteError.QuoteUnavailable)
+            }
         }
-    }
-
-    private fun cachedCurrent(): Quote? = (cache.current() as? Outcome.Success)?.value
-
-    private fun lastKnown(): Quote? = (cache.lastKnown() as? Outcome.Success)?.value
 }

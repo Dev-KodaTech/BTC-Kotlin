@@ -11,7 +11,6 @@ import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.request.url
-import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
@@ -66,40 +65,46 @@ class ApiClient(
         tokenProvider()?.let { header(HttpHeaders.Authorization, "Bearer $it") }
     }
 
+    /** Uma resposta já lida por inteiro: status e corpo. */
+    private class Received(
+        val status: Int,
+        val success: Boolean,
+        val body: String,
+    )
+
     @Suppress("TooGenericExceptionCaught") // fronteira com a rede: toda falha vira resultado
     private suspend fun <T> execute(
         responseSerializer: KSerializer<T>,
         configure: HttpRequestBuilder.() -> Unit,
     ): ApiResult<T> {
-        val response =
+        // A leitura do corpo também é rede: uma conexão que cai no meio dele é falha de rede.
+        val received =
             try {
-                http.request(configure)
+                val response = http.request(configure)
+                Received(response.status.value, response.status.isSuccess(), response.bodyAsText())
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
                 return ApiResult.NetworkFailure
             }
-        return read(response, responseSerializer)
+        return read(received, responseSerializer)
     }
 
-    private suspend fun <T> read(
-        response: HttpResponse,
+    private fun <T> read(
+        received: Received,
         responseSerializer: KSerializer<T>,
-    ): ApiResult<T> {
-        val status = response.status.value
-        val text = response.bodyAsText()
-        return try {
-            if (response.status.isSuccess()) {
-                ApiResult.Success(ApiJson.decodeFromString(responseSerializer, text))
+    ): ApiResult<T> =
+        try {
+            if (received.success) {
+                ApiResult.Success(ApiJson.decodeFromString(responseSerializer, received.body))
             } else {
-                val error = ApiJson.decodeFromString(ErrorResponse.serializer(), text)
+                val error = ApiJson.decodeFromString(ErrorResponse.serializer(), received.body)
                 if (error.code == ErrorCode.UNAUTHENTICATED) onSessionExpired()
                 ApiResult.ApiFailure(error)
             }
         } catch (_: SerializationException) {
-            ApiResult.UnexpectedResponse(status)
+            ApiResult.UnexpectedResponse(received.status)
         } catch (_: IllegalArgumentException) {
-            ApiResult.UnexpectedResponse(status)
+            ApiResult.UnexpectedResponse(received.status)
         }
-    }
 }

@@ -21,7 +21,9 @@ data class RegisterCustomerCommand(
 }
 
 sealed interface RegisterCustomerError {
-    data object InvalidName : RegisterCustomerError
+    data object NameRequired : RegisterCustomerError
+
+    data object NameTooLong : RegisterCustomerError
 
     data object InvalidEmail : RegisterCustomerError
 
@@ -32,7 +34,8 @@ sealed interface RegisterCustomerError {
 
 /**
  * Cadastro (FR-001 a FR-003, FR-008): cria o cliente e a conta com saldo zero na mesma transação.
- * O hash da senha é calculado antes da transação, para não prender a conexão durante o cálculo.
+ * O hash da senha é calculado depois de validados o email e o nome e antes da transação, para não
+ * prender a conexão durante o cálculo.
  */
 class RegisterCustomer(
     private val customers: CustomerRepository,
@@ -47,6 +50,9 @@ class RegisterCustomer(
             .of(command.email)
             .mapError<_, _, RegisterCustomerError> { RegisterCustomerError.InvalidEmail }
             .flatMap { email ->
+                // Nome e email recusados antes do hash: a causa chega ao cliente mesmo com o hasher indisponível.
+                Customer.validName(command.name).mapError { it.toRegisterError() }.map { email }
+            }.flatMap { email ->
                 passwordHasher
                     .hash(command.password)
                     .mapError { RegisterCustomerError.ServiceUnavailable }
@@ -68,7 +74,8 @@ class RegisterCustomer(
 
     private fun IdentityError.toRegisterError(): RegisterCustomerError =
         when (this) {
-            IdentityError.InvalidName -> RegisterCustomerError.InvalidName
+            IdentityError.NameRequired -> RegisterCustomerError.NameRequired
+            IdentityError.NameTooLong -> RegisterCustomerError.NameTooLong
             IdentityError.InvalidEmail -> RegisterCustomerError.InvalidEmail
         }
 

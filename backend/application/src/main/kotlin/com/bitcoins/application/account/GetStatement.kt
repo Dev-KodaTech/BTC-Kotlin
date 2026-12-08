@@ -5,6 +5,7 @@ import com.bitcoins.domain.account.LedgerEntry
 import com.bitcoins.domain.account.StatementPeriod
 import com.bitcoins.domain.shared.CustomerId
 import com.bitcoins.domain.shared.Outcome
+import com.bitcoins.domain.shared.PlatformTimeZone
 import com.bitcoins.domain.shared.flatMap
 import com.bitcoins.domain.shared.map
 import com.bitcoins.domain.shared.mapError
@@ -53,7 +54,7 @@ class GetStatement(
 ) {
     operator fun invoke(query: StatementQuery): Outcome<Statement, GetStatementError> =
         pageRequestOf(query).flatMap { request ->
-            val today = LocalDate.ofInstant(clock.now(), StatementPeriod.ZONE)
+            val today = LocalDate.ofInstant(clock.now(), PlatformTimeZone.ZONE)
             StatementPeriod
                 .of(query.from, query.to, today)
                 .mapError<_, _, GetStatementError> { GetStatementError.InvalidPeriod }

@@ -7,17 +7,19 @@ import java.math.RoundingMode
 @JvmInline
 value class BitcoinAmount private constructor(
     val quantity: BigDecimal,
-) : Comparable<BitcoinAmount> {
+) {
     operator fun plus(other: BitcoinAmount): BitcoinAmount = BitcoinAmount(quantity + other.quantity)
 
-    operator fun minus(other: BitcoinAmount): Outcome<BitcoinAmount, MonetaryValueError> = of(quantity - other.quantity)
+    /**
+     * Uso interno: diferença para um [other] que não supera esta quantidade, condição que quem
+     * chama já comparou explicitamente; o resultado nunca é negativo.
+     */
+    internal fun reducedBy(other: BitcoinAmount): BitcoinAmount = BitcoinAmount(quantity - other.quantity)
 
     /** Valor desta quantidade ao preço informado, arredondado para baixo na 2ª casa (FR-049). */
     operator fun times(price: BitcoinPrice): Money = Money.truncating(quantity * price.amount)
 
     fun isZero(): Boolean = quantity.signum() == 0
-
-    override fun compareTo(other: BitcoinAmount): Int = quantity.compareTo(other.quantity)
 
     fun toPlainString(): String = quantity.toPlainString()
 

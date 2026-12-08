@@ -78,4 +78,25 @@ class GetCurrentQuoteTest {
 
         assertEquals(Outcome.Failure(GetCurrentQuoteError.QuoteUnavailable), getCurrentQuote())
     }
+
+    @Test
+    fun `falha ao gravar o cache nao muda a resposta e a proxima consulta volta a fonte`() {
+        cache.writesUnavailable = true
+        provider.enqueue(Outcome.Success(fresh))
+        provider.enqueue(Outcome.Success(fresh))
+
+        assertEquals(Outcome.Success(CurrentQuote(fresh, stale = false)), getCurrentQuote())
+        assertEquals(Outcome.Success(CurrentQuote(fresh, stale = false)), getCurrentQuote())
+        assertEquals(2, provider.calls)
+    }
+
+    @Test
+    fun `cache fora do ar com a fonte respondendo nao sinaliza defasagem`() {
+        cache.unavailable = true
+        cache.lastKnown = previous
+        provider.enqueue(Outcome.Success(fresh))
+
+        assertEquals(Outcome.Success(CurrentQuote(fresh, stale = false)), getCurrentQuote())
+        assertEquals(1, provider.calls)
+    }
 }

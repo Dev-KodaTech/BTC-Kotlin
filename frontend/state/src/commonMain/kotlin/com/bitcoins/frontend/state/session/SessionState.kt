@@ -6,10 +6,12 @@ import kotlin.time.Instant
 sealed interface SessionState {
     data object Anonymous : SessionState
 
+    /** [customerEmail] é o email do login, normalizado; identifica o cliente nas chaves pendentes. */
     data class Active(
         val token: String,
         val expiresAt: Instant,
         val customerName: String,
+        val customerEmail: String,
     ) : SessionState
 
     /** A sessão terminou por expiração; o login mostra a mensagem de sessão expirada. */

@@ -161,7 +161,7 @@ class JpaFinancialLedgerTest : InfrastructureTestBase() {
         val day = TradingDay(LocalDate.parse("2026-12-01"))
         depositAt(ana, "2026-12-01T12:00:00Z")
 
-        assertEquals(Outcome.Success(DailyVolume.empty(day)), ledger.volumeOf(day))
+        assertEquals(Outcome.Success(DailyVolume(day, BitcoinAmount.ZERO, BitcoinAmount.ZERO)), ledger.volumeOf(day))
     }
 
     private fun bitcoinEntry(

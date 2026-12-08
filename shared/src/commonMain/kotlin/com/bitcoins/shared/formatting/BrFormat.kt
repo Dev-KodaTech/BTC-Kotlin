@@ -24,6 +24,9 @@ object BrFormat {
     /** `"0.00100000"` → `"0,00100000 BTC"`. */
     fun bitcoin(quantity: String): String = "${decimal(quantity)} BTC"
 
+    /** Contagem com separador de milhar: `1234` → `"1.234"`. */
+    fun count(value: Long): String = decimal(value.toString())
+
     /** `"-5.18"` → `"-5,18%"`. */
     fun percent(value: String): String = "${decimal(value)}%"
 
@@ -35,6 +38,12 @@ object BrFormat {
 
     /** Data civil → `"07/12/2026"`. */
     fun date(date: LocalDate): String = "${twoDigits(date.day)}/${twoDigits(date.month.ordinal + 1)}/${date.year}"
+
+    /** Data civil da API (`"2026-12-07"`) → `"07/12/2026"`; `null` se o texto não for uma data `AAAA-MM-DD`. */
+    fun isoDate(isoDate: String): String? {
+        val parsed = LocalDate.Formats.ISO.parseOrNull(isoDate) ?: return null
+        return date(parsed)
+    }
 
     private fun decimal(neutral: String): String {
         val sign = if (neutral.startsWith("-")) "-" else ""

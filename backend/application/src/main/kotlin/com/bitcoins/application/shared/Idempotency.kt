@@ -4,6 +4,7 @@ import com.bitcoins.domain.shared.CustomerId
 import com.bitcoins.domain.shared.Money
 import com.bitcoins.domain.shared.OperationId
 import com.bitcoins.domain.shared.Outcome
+import java.time.Duration
 import java.util.UUID
 
 /** Chave de idempotência gerada pelo cliente para um depósito, compra ou venda (FR-055). */
@@ -12,6 +13,11 @@ value class IdempotencyKey(
     val value: UUID,
 ) {
     override fun toString(): String = value.toString()
+
+    companion object {
+        /** Por quanto tempo a chave é lembrada; passado esse prazo, o pedido é tratado como novo (FR-055). */
+        val RETENTION: Duration = Duration.ofHours(24)
+    }
 }
 
 enum class IdempotentOperation { DEPOSIT, PURCHASE, SALE }
@@ -36,11 +42,16 @@ data class IdempotentRecord<out R>(
  * travar a conta e gravados na mesma transação da operação; uma operação recusada não grava nada.
  */
 interface IdempotencyStore<R> {
+    /**
+     * A chave gravada há no máximo [IdempotencyKey.RETENTION], ou `null`. Uma chave mais antiga é
+     * esquecida mesmo que o expurgo ainda não a tenha removido.
+     */
     fun find(
         customerId: CustomerId,
         key: IdempotencyKey,
     ): Outcome<IdempotentRecord<R>?, DependencyUnavailable>
 
+    /** Grava a chave; uma chave esquecida (mais antiga que [IdempotencyKey.RETENTION]) é substituída. */
     fun record(
         customerId: CustomerId,
         key: IdempotencyKey,

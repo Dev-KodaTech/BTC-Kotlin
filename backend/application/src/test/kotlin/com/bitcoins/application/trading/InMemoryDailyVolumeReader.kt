@@ -31,7 +31,7 @@ class InMemoryDailyVolumeReader : DailyVolumeReader {
         type: LedgerEntryType,
     ): BitcoinAmount =
         entries
-            .filter { it.type == type && day.contains(it.occurredAt) }
+            .filter { it.type == type && it.occurredAt >= day.start && it.occurredAt < day.end }
             .mapNotNull { it.btcQuantity }
             .fold(BitcoinAmount.ZERO, BitcoinAmount::plus)
 }

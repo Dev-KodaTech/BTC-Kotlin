@@ -51,7 +51,6 @@ class QuoteHistoryViewModelTest {
             assertFalse(state.loading)
             assertFalse(state.empty)
             assertNull(state.error)
-            assertNull(state.gapDescription)
             assertEquals(
                 listOf(
                     QuoteHistoryItem("07/12/2026 08:00", "R$ 263.000,00", "R$ 263.500,00"),
@@ -64,7 +63,7 @@ class QuoteHistoryViewModelTest {
         }
 
     @Test
-    fun chartHasOneSegmentWithTheRawPricesWhenNoMarkIsMissing() =
+    fun chartHasTheRawPricesPositionedByTheMark() =
         runTest {
             api.historyResult = ApiResult.Success(QuoteHistoryResponse(listOf(at0800, at0810)))
 
@@ -73,12 +72,10 @@ class QuoteHistoryViewModelTest {
             val chart = viewModel.state.value.chart
             assertEquals(
                 listOf(
-                    listOf(
-                        QuoteChartPoint(minuteOffset = 0, buyPrice = 263000.00, sellPrice = 263500.00),
-                        QuoteChartPoint(minuteOffset = 10, buyPrice = 263899.00, sellPrice = 264100.00),
-                    ),
+                    QuoteChartPoint(minuteOffset = 0, buyPrice = 263000.00, sellPrice = 263500.00),
+                    QuoteChartPoint(minuteOffset = 10, buyPrice = 263899.00, sellPrice = 264100.00),
                 ),
-                chart.segments,
+                chart.points,
             )
             assertEquals(263000.00, chart.minPrice)
             assertEquals(264100.00, chart.maxPrice)
@@ -86,37 +83,39 @@ class QuoteHistoryViewModelTest {
         }
 
     @Test
-    fun partialListKeepsTheGapWithoutInventingValues() =
+    fun partialListShowsOnlyTheCollectedPointsWithoutInventingValues() =
         runTest {
-            // A coleta das 08h10 falhou: o ponto não existe e a linha do gráfico é interrompida.
+            // A coleta das 08h10 falhou: o ponto não existe na tabela nem no gráfico (FR-045).
             api.historyResult = ApiResult.Success(QuoteHistoryResponse(listOf(at0800, at0820)))
 
             viewModel.refresh()
 
             val state = viewModel.state.value
             assertEquals(listOf("07/12/2026 08:00", "07/12/2026 08:20"), state.items.map { it.markAt })
-            assertEquals(1, state.missingMarks)
-            assertEquals("1 marca sem coleta no período", state.gapDescription)
-            assertEquals(
-                listOf(listOf(0), listOf(20)),
-                state.chart.segments.map { segment ->
-                    segment.map { it.minuteOffset }
-                },
-            )
+            assertEquals(listOf(0, 20), state.chart.points.map { it.minuteOffset })
+            assertEquals("2 pontos nas últimas 24 horas", state.countDescription)
         }
 
     @Test
-    fun severalMissingMarksArePlural() =
+    fun pointOutOfTheFormatIsAnUnexpectedResponseAndKeepsThePreviousPoints() =
         runTest {
-            api.historyResult =
-                ApiResult.Success(
-                    QuoteHistoryResponse(listOf(at0800, point("2026-12-07T08:40:00-03:00", "1.00", "2.00"))),
-                )
-
+            api.historyResult = ApiResult.Success(QuoteHistoryResponse(listOf(at0800)))
             viewModel.refresh()
 
-            assertEquals("3 marcas sem coleta no período", viewModel.state.value.gapDescription)
-            assertEquals("2 pontos nas últimas 24 horas", viewModel.state.value.countDescription)
+            listOf(
+                point("ontem", "1.00", "2.00"),
+                point("2026-12-07T08:10:00-03:00", "abc", "2.00"),
+                point("2026-12-07T08:10:00-03:00", "1.00", ""),
+            ).forEach { malformed ->
+                api.historyResult = ApiResult.Success(QuoteHistoryResponse(listOf(at0800, malformed)))
+
+                viewModel.refresh()
+
+                val state = viewModel.state.value
+                assertEquals(UiMessages.UNEXPECTED_RESPONSE, state.error, "$malformed")
+                assertEquals(listOf("07/12/2026 08:00"), state.items.map { it.markAt }, "$malformed")
+                assertFalse(state.loading)
+            }
         }
 
     @Test
@@ -130,9 +129,8 @@ class QuoteHistoryViewModelTest {
             assertTrue(state.loaded)
             assertTrue(state.empty)
             assertEquals(emptyList(), state.items)
-            assertEquals(emptyList(), state.chart.segments)
+            assertEquals(emptyList(), state.chart.points)
             assertNull(state.countDescription)
-            assertNull(state.gapDescription)
         }
 
     @Test
@@ -148,6 +146,16 @@ class QuoteHistoryViewModelTest {
             assertEquals(UiMessages.NETWORK_FAILURE, state.error)
             assertEquals(listOf("07/12/2026 08:00"), state.items.map { it.markAt })
             assertFalse(state.loading)
+        }
+
+    @Test
+    fun aCodeTheRouteDoesNotReturnIsAnUnexpectedResponse() =
+        runTest {
+            api.historyResult = apiError(ErrorCode.INVALID_PERIOD)
+
+            viewModel.refresh()
+
+            assertEquals(UiMessages.UNEXPECTED_RESPONSE, viewModel.state.value.error)
         }
 
     @Test

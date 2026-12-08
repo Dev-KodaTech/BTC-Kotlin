@@ -19,9 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -37,8 +35,11 @@ import com.bitcoins.frontend.ui.FormColumn
 
 /**
  * Tela de histórico de cotações (US9, cenário 5): os pontos das últimas 24 horas em gráfico de
- * linha e em tabela, cada um com data, hora, preço de compra e preço de venda. Marcas sem coleta
- * interrompem a linha e não aparecem na tabela.
+ * pontos e em tabela, cada um com data, hora, preço de compra e preço de venda. Só os pontos
+ * coletados aparecem, cada um na sua posição no tempo. Os pontos não são ligados por linha: uma
+ * linha entre pontos separados por uma coleta ausente sugeriria um valor numa marca que não foi
+ * coletada (US9/AC3, FR-045), e a API devolve só os pontos coletados, sem a sequência de marcas que
+ * permitiria segmentá-la sem refazer na tela a regra de coleta.
  */
 @Composable
 fun QuoteHistoryScreen(
@@ -52,9 +53,6 @@ fun QuoteHistoryScreen(
         Text("Histórico de cotações", style = MaterialTheme.typography.headlineSmall)
         state.error?.let { ErrorNotice(it) }
         state.countDescription?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        state.gapDescription?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         when {
@@ -86,7 +84,7 @@ private fun EmptyHistory(modifier: Modifier = Modifier) {
     }
 }
 
-/** Gráfico de linha dos dois preços ao longo das 24 horas, com legenda. */
+/** Gráfico de pontos dos dois preços ao longo das 24 horas, com legenda. */
 @Composable
 private fun ChartCard(
     chart: QuoteChart,
@@ -102,13 +100,11 @@ private fun ChartCard(
                 Modifier
                     .fillMaxWidth()
                     .height(CHART_HEIGHT.dp)
-                    .semantics { contentDescription = "Gráfico de linha dos preços de compra e de venda" },
+                    .semantics { contentDescription = "Gráfico de pontos dos preços de compra e de venda coletados" },
         ) {
             drawGrid(gridColor)
-            chart.segments.forEach { segment ->
-                drawSeries(segment, chart, buyColor) { it.buyPrice }
-                drawSeries(segment, chart, sellColor) { it.sellPrice }
-            }
+            drawSeries(chart, buyColor) { it.buyPrice }
+            drawSeries(chart, sellColor) { it.sellPrice }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
             LegendEntry("Compra (fonte compra)", buyColor)
@@ -140,24 +136,19 @@ private fun DrawScope.drawGrid(color: Color) {
     }
 }
 
-/** Uma linha por segmento de marcas consecutivas; segmento de um só ponto vira um ponto. */
+/** Os pontos coletados de um preço, sem linha entre eles (nenhum valor sugerido entre coletas). */
 private fun DrawScope.drawSeries(
-    segment: List<QuoteChartPoint>,
     chart: QuoteChart,
     color: Color,
     price: (QuoteChartPoint) -> Double,
 ) {
-    val positions = segment.map { Offset(x(it.minuteOffset, chart), y(price(it), chart)) }
-    if (positions.size == 1) {
-        drawCircle(color, radius = POINT_RADIUS.dp.toPx(), center = positions.single())
-        return
+    chart.points.forEach {
+        drawCircle(
+            color,
+            radius = POINT_RADIUS.dp.toPx(),
+            center = Offset(x(it.minuteOffset, chart), y(price(it), chart)),
+        )
     }
-    val path =
-        Path().apply {
-            moveTo(positions.first().x, positions.first().y)
-            positions.drop(1).forEach { lineTo(it.x, it.y) }
-        }
-    drawPath(path, color, style = Stroke(width = LINE_WIDTH.dp.toPx()))
 }
 
 private fun DrawScope.x(
@@ -207,8 +198,7 @@ private fun TableRow(
 
 private const val CHART_HEIGHT = 200
 private const val GRID_LINES = 4
-private const val LINE_WIDTH = 2
-private const val POINT_RADIUS = 3
+private const val POINT_RADIUS = 4
 private const val LEGEND_SWATCH = 10
 
 /** Cor da série de venda, distinta da primária (compra) e legível sobre a superfície do cartão. */

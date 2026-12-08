@@ -25,7 +25,7 @@ class InMemoryQuoteHistoryRepository(
     override fun findIn(window: QuoteHistoryWindow): Outcome<List<QuoteHistoryPoint>, DependencyUnavailable> =
         guarded {
             windows += window
-            points.values.filter { window.contains(it.markAt) }
+            points.values.filter { it.markAt.instant > window.after && it.markAt.instant <= window.until }
         }
 
     override fun deleteBefore(cutoff: Instant): Outcome<Int, DependencyUnavailable> =

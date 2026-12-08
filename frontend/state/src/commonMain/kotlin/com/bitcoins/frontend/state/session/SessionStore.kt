@@ -18,16 +18,27 @@ class SessionStore(
 
     val state: StateFlow<SessionState> = mutableState.asStateFlow()
 
+    /**
+     * Inicia a sessão do cliente que entrou com [email]. O email é guardado sem espaços nas pontas e
+     * em minúsculas, para que `Ana@Exemplo.com` e `ana@exemplo.com` sejam o mesmo cliente nas chaves
+     * pendentes ([PendingRequests]); a unicidade do email é decidida pelo backend.
+     */
     fun start(
         token: String,
         expiresAt: Instant,
         customerName: String,
+        email: String,
     ) {
+        val customerEmail = email.trim().lowercase()
         storage.write(TOKEN, token)
         storage.write(EXPIRES_AT, expiresAt.toString())
         storage.write(CUSTOMER_NAME, customerName)
-        mutableState.value = SessionState.Active(token, expiresAt, customerName)
+        storage.write(CUSTOMER_EMAIL, customerEmail)
+        mutableState.value = SessionState.Active(token, expiresAt, customerName, customerEmail)
     }
+
+    /** Email do cliente da sessão ativa, ou `null`: o dono das chaves pendentes ([PendingRequests]). */
+    fun customerEmail(): String? = (mutableState.value as? SessionState.Active)?.customerEmail
 
     /** Token vigente, ou `null`. Encerra a sessão se o token já expirou. */
     fun currentToken(): String? {
@@ -48,18 +59,37 @@ class SessionStore(
         mutableState.value = SessionState.Anonymous
     }
 
+    /**
+     * Sessão guardada ao recarregar a página: ativa enquanto o token vale; vencida, volta como
+     * [SessionState.Expired] para o login avisar que a sessão expirou. O que não puder ser lido é
+     * descartado como ausência de sessão.
+     */
     private fun restore(): SessionState {
-        val stored = readStored()?.takeIf { now() < it.expiresAt }
-        if (stored == null) clear()
-        return stored ?: SessionState.Anonymous
+        val stored = readStored()
+        return when {
+            stored == null -> {
+                clear()
+                SessionState.Anonymous
+            }
+
+            now() >= stored.expiresAt -> {
+                clear()
+                SessionState.Expired
+            }
+
+            else -> {
+                stored
+            }
+        }
     }
 
     private fun readStored(): SessionState.Active? {
         val token = storage.read(TOKEN) ?: return null
-        val expiresAt = storage.read(EXPIRES_AT)?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        val expiresAt = storage.read(EXPIRES_AT)?.let(Instant::parseOrNull)
         val customerName = storage.read(CUSTOMER_NAME)
-        return if (expiresAt != null && customerName != null) {
-            SessionState.Active(token, expiresAt, customerName)
+        val customerEmail = storage.read(CUSTOMER_EMAIL)
+        return if (expiresAt != null && customerName != null && customerEmail != null) {
+            SessionState.Active(token, expiresAt, customerName, customerEmail)
         } else {
             null
         }
@@ -69,11 +99,13 @@ class SessionStore(
         storage.remove(TOKEN)
         storage.remove(EXPIRES_AT)
         storage.remove(CUSTOMER_NAME)
+        storage.remove(CUSTOMER_EMAIL)
     }
 
     private companion object {
         const val TOKEN = "session.token"
         const val EXPIRES_AT = "session.expiresAt"
         const val CUSTOMER_NAME = "session.customerName"
+        const val CUSTOMER_EMAIL = "session.customerEmail"
     }
 }

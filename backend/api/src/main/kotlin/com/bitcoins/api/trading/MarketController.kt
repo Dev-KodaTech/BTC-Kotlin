@@ -1,6 +1,7 @@
 package com.bitcoins.api.trading
 
 import com.bitcoins.api.error.ErrorResponseMapper
+import com.bitcoins.api.support.LogContext
 import com.bitcoins.api.support.toJsonBody
 import com.bitcoins.application.trading.GetDailyVolume
 import com.bitcoins.domain.shared.CustomerId
@@ -10,7 +11,6 @@ import com.bitcoins.shared.constants.ApiRoutes
 import com.bitcoins.shared.contracts.DailyVolumeResponse
 import com.bitcoins.shared.contracts.ErrorResponse
 import kotlinx.serialization.json.JsonElement
-import org.slf4j.MDC
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.RestController
@@ -26,7 +26,7 @@ class MarketController(
 ) {
     @GetMapping(ApiRoutes.BASE + ApiRoutes.MARKET_DAILY_VOLUME)
     fun dailyVolume(customerId: CustomerId): ResponseEntity<JsonElement> =
-        MDC.putCloseable(CUSTOMER_ID, customerId.toString()).use {
+        LogContext.withCustomer(customerId) {
             getDailyVolume().fold(
                 onSuccess = { ResponseEntity.ok(it.toResponse()).toJsonBody(DailyVolumeResponse.serializer()) },
                 onFailure = { error -> errors.toResponse(error).toJsonBody(ErrorResponse.serializer()) },
@@ -39,8 +39,4 @@ class MarketController(
             boughtBtc = bought.toPlainString(),
             soldBtc = sold.toPlainString(),
         )
-
-    private companion object {
-        const val CUSTOMER_ID = "customerId"
-    }
 }

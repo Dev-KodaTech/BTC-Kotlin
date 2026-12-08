@@ -22,8 +22,7 @@ class NotificationConsumer(
     fun onMessage(payload: String) {
         val event = NotificationEventCodec.decode(payload)
         if (event == null) {
-            // Mensagem fora do formato nunca poderá ser entregue: descartada, sem o conteúdo no log.
-            logger.error("Evento de notificação ilegível descartado")
+            discardUnreadable(payload)
             return
         }
         MDC.putCloseable(OPERATION_ID, event.operationId.toString()).use {
@@ -45,10 +44,27 @@ class NotificationConsumer(
         }
     }
 
+    /**
+     * Mensagem fora do formato nunca poderá ser entregue: descartada com o que dá para identificar
+     * (`eventId` e `operationId`, quando legíveis), sem o conteúdo no log (FR-050, SC-008).
+     */
+    private fun discardUnreadable(payload: String) {
+        val identity = NotificationEventCodec.identify(payload)
+        val operationId = identity.operationId?.toString() ?: UNKNOWN
+        MDC.putCloseable(OPERATION_ID, operationId).use {
+            logger.error(
+                "Evento de notificação ilegível descartado (eventId={}, operationId={})",
+                identity.eventId?.toString() ?: UNKNOWN,
+                operationId,
+            )
+        }
+    }
+
     companion object {
         const val GROUP_ID = "bitcoins-notification"
         private const val OPERATION_ID = "operationId"
         private const val CUSTOMER_ID = "customerId"
+        private const val UNKNOWN = "desconhecido"
     }
 }
 

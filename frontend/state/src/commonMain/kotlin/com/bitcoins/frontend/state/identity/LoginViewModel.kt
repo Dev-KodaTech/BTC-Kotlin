@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.IdentityApi
+import com.bitcoins.frontend.state.FieldErrors
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.session.SessionStore
 import com.bitcoins.shared.constants.ErrorCode
@@ -62,15 +63,19 @@ class LoginViewModel(
         mutableState.value = checked.copy(submitting = true)
         viewModelScope.launch {
             val result = api.login(LoginRequest(current.email, current.password))
-            mutableState.update { it.afterResponse(result) }
+            mutableState.update { it.afterResponse(result, current.email) }
         }
     }
 
-    private fun LoginUiState.afterResponse(result: ApiResult<LoginResponse>): LoginUiState {
+    /** [email] é o do pedido enviado, que identifica o cliente da sessão iniciada. */
+    private fun LoginUiState.afterResponse(
+        result: ApiResult<LoginResponse>,
+        email: String,
+    ): LoginUiState {
         val done = copy(submitting = false)
         return when (result) {
             is ApiResult.Success -> {
-                done.startSession(result.value)
+                done.startSession(result.value, email)
             }
 
             is ApiResult.ApiFailure -> {
@@ -83,37 +88,59 @@ class LoginViewModel(
         }
     }
 
-    private fun LoginUiState.startSession(response: LoginResponse): LoginUiState {
+    private fun LoginUiState.startSession(
+        response: LoginResponse,
+        email: String,
+    ): LoginUiState {
         val expiresAt =
-            runCatching { Instant.parse(response.expiresAt) }.getOrNull()
+            Instant.parseOrNull(response.expiresAt)
                 ?: return copy(error = UiMessages.UNEXPECTED_RESPONSE)
-        sessionStore.start(response.accessToken, expiresAt, response.customerName)
+        sessionStore.start(response.accessToken, expiresAt, response.customerName, email)
         return copy(password = "")
     }
 
     private fun LoginUiState.withApiError(error: ErrorResponse): LoginUiState =
         when (error.code) {
             ErrorCode.VALIDATION_FAILED -> {
-                val byField = error.fields.associate { it.field to it.message }
+                val fields = FieldErrors.split(error, EMAIL, PASSWORD)
                 copy(
-                    emailError = byField[EMAIL],
-                    passwordError = byField[PASSWORD],
-                    error = error.message.takeIf { EMAIL !in byField && PASSWORD !in byField },
+                    emailError = fields.onScreen[EMAIL],
+                    passwordError = fields.onScreen[PASSWORD],
+                    error = fields.offScreenMessage(error),
                 )
             }
 
             // Credenciais inválidas e bloqueio são erros desta tela (o 401 aqui não é sessão expirada).
-            ErrorCode.INVALID_CREDENTIALS -> {
+            ErrorCode.INVALID_CREDENTIALS,
+            ErrorCode.LOGIN_TEMPORARILY_BLOCKED,
+            -> {
                 copy(password = "", error = error.message)
             }
 
-            ErrorCode.LOGIN_TEMPORARILY_BLOCKED -> {
-                copy(password = "", error = error.message)
+            // Indisponibilidade ou erro interno: mensagem geral da API (com o código da requisição no
+            // erro interno).
+            ErrorCode.SERVICE_UNAVAILABLE,
+            ErrorCode.INTERNAL_ERROR,
+            -> {
+                copy(error = UiMessages.apiMessage(error))
             }
 
-            // Demais códigos (indisponibilidade, erro interno): mensagem geral da API.
-            else -> {
-                copy(error = error.message)
+            // Códigos que esta rota não devolve (contracts/errors.md, Erros por operação).
+            ErrorCode.MALFORMED_REQUEST,
+            ErrorCode.INVALID_PERIOD,
+            ErrorCode.UNAUTHENTICATED,
+            ErrorCode.EMAIL_ALREADY_REGISTERED,
+            ErrorCode.INSUFFICIENT_BALANCE,
+            ErrorCode.AMOUNT_BELOW_MINIMUM_FRACTION,
+            ErrorCode.AMOUNT_EXCEEDS_POSITION,
+            ErrorCode.OPERATION_IN_PROGRESS,
+            ErrorCode.IDEMPOTENCY_KEY_REUSED,
+            ErrorCode.QUOTE_UNAVAILABLE,
+            ErrorCode.NOT_FOUND,
+            ErrorCode.METHOD_NOT_ALLOWED,
+            ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+            -> {
+                copy(error = UiMessages.UNEXPECTED_RESPONSE)
             }
         }
 

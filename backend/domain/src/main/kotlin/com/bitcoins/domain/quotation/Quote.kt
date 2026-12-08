@@ -2,6 +2,8 @@ package com.bitcoins.domain.quotation
 
 import com.bitcoins.domain.shared.BitcoinPrice
 import com.bitcoins.domain.shared.Outcome
+import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Duration
 import java.time.Instant
 
@@ -52,10 +54,39 @@ class Quote private constructor(
             } else {
                 Outcome.Success(Quote(buyPrice, sellPrice, quotedAt, receivedAt))
             }
+
+        /**
+         * Cotação a partir dos preços crus da fonte (FR-019, FR-049). Zero, negativo e `buy > sell` são
+         * conferidos nos valores recebidos, antes do corte para 2 casas, que pode igualar preços
+         * distintos (100,009 e 100,001 viram 100,00). Depois, cada preço é cortado para baixo; um
+         * preço que vira zero no corte também é recusado.
+         */
+        fun fromSource(
+            rawBuy: BigDecimal,
+            rawSell: BigDecimal,
+            quotedAt: Instant,
+            receivedAt: Instant,
+        ): Outcome<Quote, QuoteError> {
+            val buy = BitcoinPrice.of(rawBuy.setScale(BitcoinPrice.SCALE, RoundingMode.DOWN))
+            val sell = BitcoinPrice.of(rawSell.setScale(BitcoinPrice.SCALE, RoundingMode.DOWN))
+            return when {
+                rawBuy.signum() <= 0 || rawSell.signum() <= 0 -> Outcome.Failure(QuoteError.NotPositive)
+
+                rawBuy > rawSell -> Outcome.Failure(QuoteError.BuyAboveSell)
+
+                buy is Outcome.Success && sell is Outcome.Success -> of(buy.value, sell.value, quotedAt, receivedAt)
+
+                // Positivo cru, mas zero depois do corte (por exemplo 0,004).
+                else -> Outcome.Failure(QuoteError.NotPositive)
+            }
+        }
     }
 }
 
 /** Violação do invariante de [Quote]. */
 sealed interface QuoteError {
     data object BuyAboveSell : QuoteError
+
+    /** Preço zero ou negativo, inclusive depois do corte para 2 casas. */
+    data object NotPositive : QuoteError
 }

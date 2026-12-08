@@ -12,6 +12,12 @@ value class Money private constructor(
 
     operator fun minus(other: Money): Outcome<Money, MonetaryValueError> = of(amount - other.amount)
 
+    /**
+     * Uso interno: diferença para um [other] que não supera este valor, condição que quem chama já
+     * comparou explicitamente; o resultado nunca é negativo.
+     */
+    internal fun reducedBy(other: Money): Money = Money(amount - other.amount)
+
     /** Quantidade de bitcoin comprada com este valor, arredondada para baixo na 8ª casa (FR-049). */
     operator fun div(price: BitcoinPrice): BitcoinAmount =
         BitcoinAmount.truncating(amount.divide(price.amount, BitcoinAmount.SCALE, RoundingMode.DOWN))

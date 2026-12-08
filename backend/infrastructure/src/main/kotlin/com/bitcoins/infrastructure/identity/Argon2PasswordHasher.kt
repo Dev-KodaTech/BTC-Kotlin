@@ -4,8 +4,10 @@ import com.bitcoins.application.identity.PasswordHasher
 import com.bitcoins.application.shared.DependencyUnavailable
 import com.bitcoins.domain.identity.PasswordHash
 import com.bitcoins.domain.shared.Outcome
+import com.bitcoins.domain.shared.flatMap
 import org.slf4j.LoggerFactory
 import org.springframework.security.crypto.argon2.Argon2PasswordEncoder
+import org.springframework.security.crypto.password.PasswordEncoder
 import java.time.Duration
 import java.util.concurrent.Semaphore
 import java.util.concurrent.TimeUnit
@@ -18,17 +20,23 @@ import java.util.concurrent.TimeUnit
 class Argon2PasswordHasher(
     private val permits: Semaphore = Semaphore(Runtime.getRuntime().availableProcessors(), true),
     private val acquireTimeout: Duration = DEFAULT_ACQUIRE_TIMEOUT,
+    private val encoder: PasswordEncoder =
+        Argon2PasswordEncoder(SALT_LENGTH, HASH_LENGTH, PARALLELISM, MEMORY_KIB, ITERATIONS),
 ) : PasswordHasher {
     private val logger = LoggerFactory.getLogger(javaClass)
 
-    private val encoder =
-        Argon2PasswordEncoder(SALT_LENGTH, HASH_LENGTH, PARALLELISM, MEMORY_KIB, ITERATIONS)
-
-    /** Calculado uma vez na inicialização, com os mesmos parâmetros dos hashes reais. */
+    /** Calculado na inicialização (uma falha aqui impede a subida), com os parâmetros dos hashes reais. */
     override val timingDecoy: PasswordHash = PasswordHash(checkNotNull(encoder.encode(DECOY_SECRET)))
 
     override fun hash(password: String): Outcome<PasswordHash, DependencyUnavailable> =
-        withPermit { PasswordHash(checkNotNull(encoder.encode(password))) }
+        withPermit { encoder.encode(password) }.flatMap { encoded ->
+            if (encoded == null) {
+                logger.error("O cálculo do hash da senha não produziu resultado")
+                Outcome.Failure(DependencyUnavailable)
+            } else {
+                Outcome.Success(PasswordHash(encoded))
+            }
+        }
 
     override fun matches(
         password: String,

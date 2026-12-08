@@ -1,9 +1,8 @@
 package com.bitcoins.domain.quotation
 
 import com.bitcoins.domain.shared.Outcome
-import java.time.Duration
+import com.bitcoins.domain.shared.PlatformTimeZone
 import java.time.Instant
-import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 
 /**
@@ -14,9 +13,6 @@ import java.time.temporal.ChronoUnit
 class TenMinuteMark private constructor(
     val instant: Instant,
 ) : Comparable<TenMinuteMark> {
-    /** A marca seguinte, [INTERVAL] depois. */
-    fun next(): TenMinuteMark = TenMinuteMark(instant.plus(INTERVAL))
-
     override fun compareTo(other: TenMinuteMark): Int = instant.compareTo(other.instant)
 
     override fun equals(other: Any?): Boolean = other is TenMinuteMark && instant == other.instant
@@ -26,13 +22,11 @@ class TenMinuteMark private constructor(
     override fun toString(): String = "TenMinuteMark($instant)"
 
     companion object {
-        val INTERVAL: Duration = Duration.ofMinutes(10)
-        val ZONE: ZoneId = ZoneId.of("America/Sao_Paulo")
         private const val MINUTES_PER_MARK = 10
 
         /** A marca que contém o [instant]: truncado para o múltiplo de 10 minutos anterior, em São Paulo. */
         fun containing(instant: Instant): TenMinuteMark {
-            val local = instant.atZone(ZONE).truncatedTo(ChronoUnit.MINUTES)
+            val local = instant.atZone(PlatformTimeZone.ZONE).truncatedTo(ChronoUnit.MINUTES)
             val aligned = local.withMinute(local.minute / MINUTES_PER_MARK * MINUTES_PER_MARK)
             return TenMinuteMark(aligned.toInstant())
         }

@@ -12,6 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.MvcResult
+import org.springframework.transaction.PlatformTransactionManager
 import java.util.UUID
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -25,6 +26,9 @@ class DepositIdempotencyApiTest : IntegrationTestBase() {
 
     @Autowired
     private lateinit var jdbc: JdbcTemplate
+
+    @Autowired
+    private lateinit var transactionManager: PlatformTransactionManager
 
     private val api by lazy { AccountApiClient(mockMvc) }
     private val key = UUID.randomUUID().toString()
@@ -98,6 +102,34 @@ class DepositIdempotencyApiTest : IntegrationTestBase() {
         assertEquals(201, result.response.status, result.body())
         assertNull(result.response.getHeader(ApiHeaders.IDEMPOTENT_REPLAYED))
         assertEquals("100.00", balanceOf(bia))
+    }
+
+    @Test
+    fun `repeticao durante a primeira execucao responde 409 e a posterior devolve o resultado original`() {
+        val ana = api.registerAndLogin("ana@exemplo.com")
+
+        InFlightOperation(jdbc, transactionManager, ana.id, key, "DEPOSIT", "100.00") {
+            api.deposit(ana, "100.00", key)
+        }.use { inFlight ->
+            val during = api.deposit(ana, "100.00", key)
+
+            assertEquals(409, during.response.status, during.body())
+            assertEquals(ErrorCode.OPERATION_IN_PROGRESS, error(during).code)
+            assertEquals("0.00", balanceOf(ana))
+            assertEquals(0, count("ledger_entry"))
+            assertEquals(0, count("idempotency_key"))
+
+            val first = inFlight.finish()
+            val after = api.deposit(ana, "100.00", key)
+
+            assertEquals(201, first.response.status, first.body())
+            assertEquals(201, after.response.status, after.body())
+            assertEquals("true", after.response.getHeader(ApiHeaders.IDEMPOTENT_REPLAYED))
+            assertEquals(first.body(), after.body())
+        }
+        assertEquals("100.00", balanceOf(ana))
+        assertEquals(1, count("ledger_entry"))
+        assertEquals(1, count("outbox_event"))
     }
 
     private fun balanceOf(customer: AuthenticatedCustomer): String =

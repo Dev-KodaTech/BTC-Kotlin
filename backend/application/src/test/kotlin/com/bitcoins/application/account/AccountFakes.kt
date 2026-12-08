@@ -8,7 +8,9 @@ import com.bitcoins.domain.account.LedgerEntry
 import com.bitcoins.domain.account.StatementPeriod
 import com.bitcoins.domain.notification.NotificationEvent
 import com.bitcoins.domain.shared.CustomerId
+import com.bitcoins.domain.shared.Money
 import com.bitcoins.domain.shared.Outcome
+import java.time.Instant
 
 /**
  * Contas em memória. [lockTimeout] simula outra operação do mesmo cliente segurando a conta por
@@ -30,7 +32,7 @@ class InMemoryAccountRepository(
     override fun open(customerId: CustomerId): Outcome<Unit, DependencyUnavailable> =
         available {
             opened += customerId
-            accounts[customerId] = Account.open(customerId)
+            accounts[customerId] = Account(customerId, Money.ZERO)
         }
 
     override fun find(customerId: CustomerId): Outcome<Account, DependencyUnavailable> =
@@ -89,7 +91,7 @@ class InMemoryFinancialLedger(
         val matching =
             entries
                 .withIndex()
-                .filter { (_, entry) -> entry.customerId == customerId && period.contains(entry.occurredAt) }
+                .filter { (_, entry) -> entry.customerId == customerId && entry.occurredAt.isIn(period) }
                 .sortedWith(
                     compareByDescending<IndexedValue<LedgerEntry>> { it.value.occurredAt }
                         .thenByDescending { it.index },
@@ -115,3 +117,7 @@ class InMemoryEventPublisher(
         return Outcome.Success(Unit)
     }
 }
+
+/** O instante está em `[start, end)` do [period], como na consulta do adaptador. */
+private fun Instant.isIn(period: StatementPeriod): Boolean =
+    (period.start?.let { this >= it } ?: true) && this < period.end

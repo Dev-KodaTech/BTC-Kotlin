@@ -11,6 +11,7 @@ import com.bitcoins.domain.shared.CustomerId
 import com.bitcoins.domain.shared.Money
 import com.bitcoins.domain.shared.OperationId
 import com.bitcoins.domain.shared.Outcome
+import com.bitcoins.domain.shared.flatMap
 import jakarta.persistence.EntityManager
 import jakarta.persistence.PersistenceException
 import org.slf4j.LoggerFactory
@@ -28,7 +29,8 @@ interface IdempotentResultCodec<R> {
 /**
  * Chaves de idempotência das operações do tipo [operation] em `idempotency_key`, na transação
  * corrente (data-model.md seção 2.9). Uma chave gravada por outra operação volta sem resultado:
- * só o próprio tipo é decodificado.
+ * só o próprio tipo é decodificado. Linhas com mais de [IdempotencyKey.RETENTION] são ignoradas na
+ * leitura e substituídas na gravação, sem depender do horário do expurgo.
  */
 class JpaIdempotencyStore<R>(
     private val entityManager: EntityManager,
@@ -43,19 +45,18 @@ class JpaIdempotencyStore<R>(
         key: IdempotencyKey,
     ): Outcome<IdempotentRecord<R>?, DependencyUnavailable> =
         guarded("ler a chave de idempotência", customerId) {
-            val row =
-                entityManager
-                    .createNativeQuery(
-                        """
-                        SELECT operation_type, amount, response FROM idempotency_key
-                        WHERE customer_id = :customerId AND idempotency_key = :key
-                        """.trimIndent(),
-                    ).setParameter("customerId", customerId.value)
-                    .setParameter("key", key.value)
-                    .resultList
-                    .singleOrNull() as Array<*>?
-            row?.let { toRecord(it, customerId) }
-        }
+            entityManager
+                .createNativeQuery(
+                    """
+                    SELECT operation_type, amount, response FROM idempotency_key
+                    WHERE customer_id = :customerId AND idempotency_key = :key AND created_at >= :forgottenBefore
+                    """.trimIndent(),
+                ).setParameter("customerId", customerId.value)
+                .setParameter("key", key.value)
+                .setParameter("forgottenBefore", forgottenBefore())
+                .resultList
+                .singleOrNull()
+        }.flatMap { row -> if (row == null) Outcome.Success(null) else toRecord(row, customerId) }
 
     override fun record(
         customerId: CustomerId,
@@ -65,12 +66,18 @@ class JpaIdempotencyStore<R>(
         result: R,
     ): Outcome<Unit, DependencyUnavailable> =
         guarded("gravar a chave de idempotência", customerId) {
+            // A chave esquecida (mais de 24 h) que o expurgo ainda não removeu é substituída.
             entityManager
                 .createNativeQuery(
                     """
                     INSERT INTO idempotency_key
                         (customer_id, idempotency_key, operation_type, amount, operation_id, response, created_at)
                     VALUES (:customerId, :key, :operationType, :amount, :operationId, :response, :createdAt)
+                    ON CONFLICT (customer_id, idempotency_key) DO UPDATE SET
+                        operation_type = EXCLUDED.operation_type, amount = EXCLUDED.amount,
+                        operation_id = EXCLUDED.operation_id, response = EXCLUDED.response,
+                        created_at = EXCLUDED.created_at
+                    WHERE idempotency_key.created_at < :forgottenBefore
                     """.trimIndent(),
                 ).setParameter("customerId", customerId.value)
                 .setParameter("key", key.value)
@@ -79,24 +86,52 @@ class JpaIdempotencyStore<R>(
                 .setParameter("operationId", operationId.value)
                 .setParameter("response", codec.encode(result))
                 .setParameter("createdAt", clock.now())
+                .setParameter("forgottenBefore", forgottenBefore())
                 .executeUpdate()
-            Unit
+        }.flatMap { written ->
+            if (written == 1) {
+                Outcome.Success(Unit)
+            } else {
+                // A chave ainda vale: o caso de uso a teria encontrado com a conta travada.
+                inconsistent("Chave de idempotência ainda válida não foi gravada de novo", customerId)
+            }
         }
 
+    private fun forgottenBefore() = clock.now().minus(IdempotencyKey.RETENTION)
+
+    /** Linha gravada por este adaptador: qualquer valor fora do esperado é dado inconsistente, não erro do cliente. */
     private fun toRecord(
-        row: Array<*>,
+        row: Any,
         customerId: CustomerId,
-    ): IdempotentRecord<R> {
-        val storedOperation = IdempotentOperation.valueOf(row[0] as String)
-        val amount = (Money.of(row[1] as BigDecimal) as Outcome.Success).value
-        val result =
-            if (storedOperation == operation) {
-                // O JSON foi gravado por este codec: ilegível é dado inconsistente, não erro do cliente.
-                checkNotNull(codec.decode(row[2] as String)) { "Resultado ilegível na chave do cliente $customerId" }
-            } else {
-                null
+    ): Outcome<IdempotentRecord<R>, DependencyUnavailable> {
+        val columns = row as? Array<*>
+        val storedOperation = IdempotentOperation.entries.find { it.name == columns?.get(0) }
+        val amount = (columns?.get(1) as? BigDecimal)?.let { Money.of(it) as? Outcome.Success }?.value
+        val response = columns?.get(2) as? String
+        val request = storedOperation?.let { stored -> amount?.let { IdempotentRequest(stored, it) } }
+        return when {
+            request == null || response == null -> {
+                inconsistent("Chave de idempotência com tipo ou valor inválido", customerId)
             }
-        return IdempotentRecord(IdempotentRequest(storedOperation, amount), result)
+
+            // Resultado de outro tipo não é decodificado: o caso de uso só precisa saber que o pedido difere.
+            request.operation != operation -> {
+                Outcome.Success(IdempotentRecord(request, null))
+            }
+
+            else -> {
+                codec.decode(response)?.let { Outcome.Success(IdempotentRecord(request, it)) }
+                    ?: inconsistent("Resultado ilegível na chave", customerId)
+            }
+        }
+    }
+
+    private fun <T> inconsistent(
+        message: String,
+        customerId: CustomerId,
+    ): Outcome<T, DependencyUnavailable> {
+        logger.error("{} do cliente {}", message, customerId)
+        return Outcome.Failure(DependencyUnavailable)
     }
 
     private fun <T> guarded(
@@ -111,6 +146,7 @@ class JpaIdempotencyStore<R>(
         } catch (exception: DataAccessException) {
             unavailable(action, customerId, exception)
         } catch (exception: IllegalStateException) {
+            // EntityManager fechado ou sem transação: falha da infraestrutura, não do pedido.
             unavailable(action, customerId, exception)
         }
 

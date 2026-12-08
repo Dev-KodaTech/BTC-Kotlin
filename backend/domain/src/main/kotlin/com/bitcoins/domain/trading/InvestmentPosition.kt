@@ -24,6 +24,15 @@ data class Redemption(
 )
 
 /**
+ * Sobra do último investimento alcançado pela venda, reinvestida (FR-034): [investment] é o novo
+ * investimento aberto e [source] o investimento liquidado de onde a sobra veio (FR-036).
+ */
+data class Reinvestment(
+    val investment: Investment,
+    val source: InvestmentId,
+)
+
+/**
  * Resultado da venda (data-model.md seção 2.4): [liquidated] são os investimentos alcançados, já
  * `LIQUIDATED`, na ordem FIFO, cada um com o seu [Redemption]; [reinvestment] é a sobra do último,
  * quando houver. [price] é o preço de compra da fonte usado em todos os resgates (FR-036).
@@ -32,7 +41,7 @@ data class Liquidation(
     val price: BitcoinPrice,
     val redemptions: List<Redemption>,
     val liquidated: List<Investment>,
-    val reinvestment: Investment?,
+    val reinvestment: Reinvestment?,
 ) {
     /** Valor creditado na conta; nunca maior que o pedido (FR-035). */
     val totalRedeemed: Money = redemptions.fold(Money.ZERO) { sum, redemption -> sum + redemption.redeemedAmount }
@@ -47,16 +56,27 @@ sealed interface LiquidationError
 /** O valor pedido supera o valor bruto atual da posição inteira (FR-032). */
 data object AmountExceedsPosition : LiquidationError
 
+/** A posição só contém investimentos abertos; um liquidado entre eles é dado inconsistente. */
+data object InvestmentNotOpen
+
 /**
  * Posição do cliente (data-model.md seção 2.4): os investimentos abertos em ordem FIFO, pela data
  * de compra **original**. A ordenação é estável: na mesma data, vale a ordem recebida, que o
  * repositório entrega pela sequência de gravação. Assim um reinvestimento, gravado depois, ocupa o
  * lugar da sua data original (spec.md US5, cenário 3a).
  */
-class InvestmentPosition(
-    investments: List<Investment>,
+class InvestmentPosition private constructor(
+    val investments: List<Investment>,
 ) {
-    val investments: List<Investment> = investments.sortedBy { it.purchasedAt }
+    companion object {
+        /** Posição dos [investments]; recusa com [InvestmentNotOpen] se algum não está aberto. */
+        fun of(investments: List<Investment>): Outcome<InvestmentPosition, InvestmentNotOpen> =
+            if (investments.all { it.status == InvestmentStatus.OPEN }) {
+                Outcome.Success(InvestmentPosition(investments.sortedBy { it.purchasedAt }))
+            } else {
+                Outcome.Failure(InvestmentNotOpen)
+            }
+    }
 
     /**
      * Avalia cada investimento pelo preço de compra da fonte (`quote.buyPrice`), o que o cliente
@@ -114,32 +134,33 @@ class InvestmentPosition(
     ): Liquidation {
         val redemptions = mutableListOf<Redemption>()
         val liquidated = mutableListOf<Investment>()
-        var reinvestment: Investment? = null
+        var reinvestment: Reinvestment? = null
         var remaining = requested
         val pending = investments.iterator()
         var finished = false
         while (!finished && remaining > Money.ZERO && pending.hasNext()) {
             val investment = pending.next()
-            // Cabe inteiro no que falta: vende tudo. Senão, só o necessário, e a venda termina nele.
-            val sold = if (investment.quantity * price <= remaining) investment.quantity else remaining / price
-            finished = sold < investment.quantity
-            if (!sold.isZero()) {
-                val redeemed = sold * price
-                redemptions += Redemption(investment.id, sold, redeemed)
+            val whole = investment.quantity * price
+            if (whole <= remaining) {
+                // Cabe inteiro no que falta: vende tudo e segue com o restante.
+                redemptions += Redemption(investment.id, investment.quantity, whole)
                 liquidated += investment.liquidate(now)
-                remaining = remaining.less(redeemed)
-                val leftover = investment.quantity.less(sold)
-                if (!leftover.isZero()) reinvestment = Investment.reinvest(newInvestmentId(), investment, leftover, now)
+                remaining = remaining.reducedBy(whole)
+            } else {
+                // Não cabe: vende só o necessário, e a venda termina nele. Como
+                // floor2(sold × price) ≤ remaining < floor2(quantity × price), sold < quantity e
+                // sempre há sobra para reinvestir.
+                val sold = remaining / price
+                if (!sold.isZero()) {
+                    redemptions += Redemption(investment.id, sold, sold * price)
+                    liquidated += investment.liquidate(now)
+                    val leftover = investment.quantity.reducedBy(sold)
+                    val reinvested = Investment.reinvest(newInvestmentId(), investment, leftover, now)
+                    reinvestment = Reinvestment(reinvested, investment.id)
+                }
+                finished = true
             }
         }
         return Liquidation(price, redemptions, liquidated, reinvestment)
     }
-
-    // As subtrações abaixo nunca ficam negativas: o laço só subtrai o que cabe no restante.
-
-    private fun Money.less(other: Money): Money =
-        ((this - other) as? Outcome.Success<Money>)?.value ?: error("Valor negativo na liquidação")
-
-    private fun BitcoinAmount.less(other: BitcoinAmount): BitcoinAmount =
-        ((this - other) as? Outcome.Success<BitcoinAmount>)?.value ?: error("Quantidade negativa na liquidação")
 }

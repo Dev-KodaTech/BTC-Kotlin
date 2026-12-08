@@ -80,16 +80,16 @@ class FakeAccessTokenIssuer : AccessTokenIssuer {
 class InMemoryLoginAttemptTracker(
     private val clock: FakeClock,
 ) : LoginAttemptTracker {
-    private data class Window(
-        val count: Int,
-        val expiresAt: Instant,
-    )
-
-    private val failures = mutableMapOf<EmailAddress, Window>()
+    private val failures = mutableMapOf<EmailAddress, List<Instant>>()
     private val blockedUntil = mutableMapOf<EmailAddress, Instant>()
+    private var lastWindow: Duration = Duration.ZERO
     var unavailable = false
 
-    fun failuresOf(email: EmailAddress): Int = failures[email]?.takeIf { clock.now() < it.expiresAt }?.count ?: 0
+    /** Falhas do email nos últimos [window] (por padrão, a última janela usada). */
+    fun failuresOf(
+        email: EmailAddress,
+        window: Duration = lastWindow,
+    ): Int = recent(email, window).size
 
     override fun remainingBlock(email: EmailAddress): Outcome<Duration?, DependencyUnavailable> =
         available {
@@ -101,11 +101,16 @@ class InMemoryLoginAttemptTracker(
         window: Duration,
     ): Outcome<Int, DependencyUnavailable> =
         available {
-            val current = failures[email]?.takeIf { clock.now() < it.expiresAt }
-            val next = current?.copy(count = current.count + 1) ?: Window(1, clock.now().plus(window))
-            failures[email] = next
-            next.count
+            lastWindow = window
+            val updated = recent(email, window) + clock.now()
+            failures[email] = updated
+            updated.size
         }
+
+    private fun recent(
+        email: EmailAddress,
+        window: Duration,
+    ): List<Instant> = failures[email].orEmpty().filter { it > clock.now().minus(window) }
 
     override fun block(
         email: EmailAddress,

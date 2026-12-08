@@ -19,6 +19,12 @@ nem bloquear a operação, e toda operação confirmada precisa gerar uma tentat
   produção). Após 3 tentativas com intervalo crescente, grava `notification_failure` com o
   `operationId` e segue.
 - Entrega "pelo menos uma vez": em falha entre o envio e a confirmação, o email pode se repetir.
+- A chave da mensagem é o `customerId`, de modo que os eventos de um cliente publicados por uma
+  mesma réplica chegam ao consumidor na ordem em que foram publicados. **Entre réplicas a ordem não
+  é garantida**: duas réplicas travam lotes disjuntos com `SKIP LOCKED` e publicam em paralelo, e um
+  evento posterior de um cliente pode sair antes de um anterior. Isso é aceito porque os emails são
+  informativos e independentes: cada um descreve uma única operação com a sua data e hora, e nenhum
+  depende do anterior.
 
 ## Consequências
 
@@ -26,6 +32,9 @@ nem bloquear a operação, e toda operação confirmada precisa gerar uma tentat
 - Kafka ou SMTP fora do ar não afetam a resposta da operação; o evento fica pendente na outbox ou a
   falha fica registrada.
 - Mais um componente de infraestrutura (Kafka) e um agendador por réplica.
+- Com mais de uma réplica, o cliente pode receber os emails de duas operações próximas fora da ordem
+  em que elas ocorreram. Garantir a ordem exigiria um único publicador (lock distribuído ou eleição
+  de líder), o que o plano descarta por simplicidade (Constitution V).
 
 ## Alternativas consideradas
 
