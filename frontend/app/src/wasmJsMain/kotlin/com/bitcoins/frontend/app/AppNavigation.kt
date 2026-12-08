@@ -194,7 +194,7 @@ private fun NavGraphBuilder.customerArea(
     composable<DepositRoute> {
         DepositScreen(
             viewModel = viewModel { DepositViewModel(dependencies.accountApi, dependencies.pendingRequests) },
-            onBack = { navController.backToHome() },
+            onGoToPurchase = { navController.navigate(PurchaseRoute) },
         )
     }
     composable<PurchaseRoute> {
@@ -208,7 +208,6 @@ private fun NavGraphBuilder.customerArea(
                         dependencies.pendingRequests,
                     )
                 },
-            onBack = { navController.backToHome() },
         )
     }
     composable<SaleRoute> {
@@ -222,7 +221,6 @@ private fun NavGraphBuilder.customerArea(
                         dependencies.pendingRequests,
                     )
                 },
-            onBack = { navController.backToHome() },
         )
     }
     composable<PositionRoute> {

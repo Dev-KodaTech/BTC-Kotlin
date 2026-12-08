@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.bitcoins.frontend.core.theme.BitcoinsAccents
 import com.bitcoins.frontend.state.quotation.QuoteChart
 import com.bitcoins.frontend.state.quotation.QuoteChartPoint
 
@@ -118,4 +119,4 @@ private const val POINT_RADIUS = 4
 private const val LEGEND_SWATCH = 10
 
 /** Cor da série de venda, distinta da primária (compra) e legível sobre a superfície do cartão. */
-private val SELL_COLOR = Color(0xFFB4561F)
+private val SELL_COLOR = BitcoinsAccents.sell

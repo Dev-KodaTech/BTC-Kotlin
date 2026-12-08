@@ -13,12 +13,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,9 +30,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.bitcoins.frontend.core.theme.BitcoinsShapes
@@ -50,20 +55,26 @@ fun AmountField(
     error: String? = null,
     enabled: Boolean = true,
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        prefix = { Text("R$ ") },
-        placeholder = { Text("0,00") },
-        supportingText = { Text(error ?: "Use vírgula para os centavos, por exemplo 1.234,56.") },
-        isError = error != null,
-        enabled = enabled,
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyLarge.tabular(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        modifier = modifier.fillMaxWidth(),
-    )
+    val scheme = MaterialTheme.colorScheme
+    val valueStyle = MaterialTheme.typography.headlineLarge.tabular()
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = MaterialTheme.typography.titleSmall, color = scheme.onSecondaryContainer)
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            prefix = { Text("R$ ", style = valueStyle, color = scheme.onSurfaceVariant) },
+            placeholder = { Text("0,00", style = valueStyle) },
+            supportingText = { Text(error ?: "Use vírgula para os centavos, por exemplo 1.234,56.") },
+            isError = error != null,
+            enabled = enabled,
+            singleLine = true,
+            textStyle = valueStyle.copy(fontWeight = FontWeight.Medium),
+            shape = BitcoinsShapes.card,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedBorderColor = scheme.outlineVariant),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+        )
+    }
 }
 
 /**
@@ -131,7 +142,10 @@ fun PasswordField(
     )
 }
 
-/** Botão principal em pílula; mostra progresso e fica desabilitado enquanto [loading]. */
+/**
+ * Botão principal em pílula; mostra progresso e fica desabilitado enquanto [loading].
+ * [containerColor] troca o fundo (a venda usa o laranja de `BitcoinsAccents`); o texto segue branco.
+ */
 @Composable
 fun PrimaryButton(
     text: String,
@@ -139,11 +153,13 @@ fun PrimaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     loading: Boolean = false,
+    containerColor: Color = MaterialTheme.colorScheme.primary,
 ) {
     Button(
         onClick = onClick,
         enabled = enabled && !loading,
         shape = BitcoinsShapes.pill,
+        colors = ButtonDefaults.buttonColors(containerColor = containerColor),
         modifier = modifier.fillMaxWidth().heightIn(min = MinTouchTarget),
     ) {
         if (loading) {
@@ -230,8 +246,8 @@ fun LoadingState(modifier: Modifier = Modifier) {
 @Composable
 private fun Notice(
     message: String,
-    containerColor: androidx.compose.ui.graphics.Color,
-    contentColor: androidx.compose.ui.graphics.Color,
+    containerColor: Color,
+    contentColor: Color,
     modifier: Modifier = Modifier,
 ) {
     Surface(

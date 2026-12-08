@@ -30,8 +30,13 @@ data class DepositConfirmation(
     val occurredAt: String,
 )
 
-/** Estado da tela de depósito. [amount] é o texto digitado em pt-BR (`1.234,56`), sem conversão. */
+/**
+ * Estado da tela de depósito. [balance] é exibido para referência e [loadError] diz respeito a ele.
+ * [amount] é o texto digitado em pt-BR (`1.234,56`), sem conversão.
+ */
 data class DepositUiState(
+    val balance: String? = null,
+    val loadError: String? = null,
     val amount: String = "",
     val amountError: String? = null,
     val error: String? = null,
@@ -42,7 +47,8 @@ data class DepositUiState(
 /**
  * Depósito (US2): converte o valor digitado em pt-BR para a representação da API e confere o formato
  * com `/shared/validation` ([BrInput]), chama a API e mostra o valor
- * depositado e o novo saldo devolvidos por ela. Nenhum cálculo de saldo é feito aqui.
+ * depositado e o novo saldo devolvidos por ela. O saldo exibido vem de `GET /account/balance` e, após
+ * o depósito, da resposta dele. Nenhum cálculo de saldo é feito aqui.
  *
  * Cada intenção de depósito tem uma chave de idempotência (FR-055; plan.md, Frontend). Sem resposta
  * conclusiva (falha de rede, resposta inesperada, operação em andamento, indisponibilidade ou erro
@@ -56,6 +62,28 @@ class DepositViewModel(
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(DepositUiState())
     val state: StateFlow<DepositUiState> = mutableState.asStateFlow()
+
+    /** Lê o saldo; a tela pede cada vez que é exibida. */
+    fun refresh() {
+        viewModelScope.launch {
+            val result = api.balance()
+            mutableState.update { current ->
+                when (result) {
+                    is ApiResult.Success -> {
+                        current.copy(balance = BrFormat.reais(result.value.balance), loadError = null)
+                    }
+
+                    is ApiResult.ApiFailure -> {
+                        current.copy(loadError = UiMessages.queryFailure(result.error))
+                    }
+
+                    ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+                        current.copy(loadError = UiMessages.transportFailure(result))
+                    }
+                }
+            }
+        }
+    }
 
     fun onAmountChange(value: String) {
         mutableState.update { it.copy(amount = value, amountError = null, error = null, confirmation = null) }
@@ -88,7 +116,8 @@ class DepositViewModel(
         val done = copy(submitting = false)
         return when (result) {
             is ApiResult.Success -> {
-                done.copy(amount = "", confirmation = result.value.toConfirmation())
+                val confirmation = result.value.toConfirmation()
+                done.copy(amount = "", confirmation = confirmation, balance = confirmation.balance, loadError = null)
             }
 
             is ApiResult.ApiFailure -> {

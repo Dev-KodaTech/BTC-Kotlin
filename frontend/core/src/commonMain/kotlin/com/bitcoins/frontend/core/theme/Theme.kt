@@ -45,6 +45,11 @@ object BitcoinsShapes {
     val pill = RoundedCornerShape(percent = 50)
 }
 
+/** Cores de apoio fora do esquema Material: a venda usa o laranja do gráfico de cotações. */
+object BitcoinsAccents {
+    val sell = Color(0xFFB4561F)
+}
+
 private val MaterialShapes =
     Shapes(
         small = BitcoinsShapes.card,
