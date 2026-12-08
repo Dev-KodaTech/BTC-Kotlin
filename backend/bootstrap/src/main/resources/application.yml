@@ -1,0 +1,95 @@
+# Configuração do backend. Tudo que varia por ambiente vem de variável de ambiente (quickstart.md, seção 2).
+spring:
+  application:
+    name: bitcoins-backend
+  autoconfigure:
+    # Suporte web do Spring Data (Pageable, projeções) não é usado e registraria um conversor Jackson.
+    exclude: org.springframework.boot.data.autoconfigure.web.DataWebAutoConfiguration
+  threads:
+    virtual:
+      enabled: true # research.md R-16 D-13
+  datasource:
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:bitcoins}
+    username: ${POSTGRES_USER:bitcoins}
+    password: ${POSTGRES_PASSWORD:}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
+  data:
+    redis:
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      # Redis fora do ar responde em segundos, sem prender login nem o portão da cotação.
+      timeout: 1s
+      connect-timeout: 1s
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      # Com o Kafka fora do ar o OutboxRelay desiste rápido; o evento segue pendente na outbox.
+      properties:
+        max.block.ms: 2000
+        request.timeout.ms: 2000
+        delivery.timeout.ms: 4000
+    consumer:
+      auto-offset-reset: earliest
+      # Cada email pode levar ~25 s com o SMTP fora do ar (3 tentativas com timeout e pausas). Lotes
+      # pequenos mantêm o poll bem abaixo de max.poll.interval.ms (5 min), sem rebalanceamento.
+      max-poll-records: 5
+  mail:
+    host: ${SMTP_HOST:localhost}
+    port: ${SMTP_PORT:1025}
+    username: ${SMTP_USERNAME:}
+    password: ${SMTP_PASSWORD:}
+    properties:
+      # SMTP fora do ar vira falha registrada em poucos segundos, sem prender o consumidor (FR-050).
+      mail.smtp.connectiontimeout: 2000
+      mail.smtp.timeout: 3000
+      mail.smtp.writetimeout: 3000
+  web:
+    resources:
+      # Sem arquivos estáticos: rota inexistente vira NOT_FOUND pelo mapeador único de erros.
+      add-mappings: false
+
+server:
+  port: ${SERVER_PORT:8080}
+  shutdown: graceful
+
+logging:
+  structured:
+    # Logs estruturados com requestId, operationId e customerId do MDC (research.md R-16 D-14).
+    format:
+      console: ecs
+    ecs:
+      service:
+        name: bitcoins-backend
+
+bitcoins:
+  security:
+    # Base64 de no mínimo 256 bits; a aplicação não sobe sem ele (research.md R-06).
+    jwt-secret: ${JWT_SECRET:}
+  notification:
+    mail-from: ${MAIL_FROM:no-reply@exemplo.local}
+    # Intervalo antes da 2ª tentativa de envio; dobra antes da 3ª (research.md R-16 D-8).
+    first-retry-delay: 1s
+  quotation:
+    # Cotação corrente das telas, compartilhada entre réplicas e clientes (FR-017).
+    current-ttl: 30s
+    source:
+      base-url: ${QUOTE_SOURCE_BASE_URL:https://api.mercadobitcoin.net/api/v4}
+      # Sem User-Agent aceito a fonte responde 403; vazio usa um padrão (research.md R-12).
+      user-agent: ${QUOTE_SOURCE_USER_AGENT:}
+      connect-timeout: 1s # research.md R-16 D-11
+      read-timeout: 2s
+    live:
+      # Espera máxima de uma operação pelo voo do portão; estourada, QUOTE_UNAVAILABLE (research.md R-12).
+      max-wait: 3s
+      # Pausa nas chamadas à fonte após 403 ou 429, para não agravar o bloqueio.
+      block-suspension: 10s
+    history:
+      # Coleta nas marcas de 10 minutos e expurgo diário, em America/Sao_Paulo (FR-044, FR-047); "-" desliga.
+      collect-cron: "0 0/10 * * * *"
+      purge-cron: "0 45 3 * * *"

@@ -3,6 +3,10 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.spring)
     alias(libs.plugins.kotlin.jpa)
+    // JSON do evento de notificação (data-model.md seção 5).
+    alias(libs.plugins.kotlin.serialization)
+    // Contêineres de teste compartilhados com o bootstrap (imagens fixadas em um só lugar).
+    `java-test-fixtures`
 }
 
 dependencies {
@@ -26,6 +30,13 @@ dependencies {
     }
     implementation(libs.bouncycastle.bcprov)
     runtimeOnly(libs.postgresql)
+
+    testFixturesImplementation(platform(libs.spring.boot.bom))
+    testFixturesImplementation(libs.spring.boot.starter.test)
+    testFixturesImplementation(libs.spring.boot.testcontainers)
+    testFixturesImplementation(libs.testcontainers.postgresql)
+    testFixturesImplementation(libs.testcontainers.kafka)
+    testFixturesImplementation(libs.testcontainers.redis)
 
     testImplementation(platform(libs.spring.boot.bom))
     testImplementation(kotlin("test"))

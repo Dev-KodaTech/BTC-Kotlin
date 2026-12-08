@@ -5,6 +5,8 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.compose.multiplatform)
+    // Rotas de navegação tipadas (@Serializable).
+    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
@@ -23,6 +25,7 @@ kotlin {
             implementation(project(":ui"))
             implementation(libs.androidx.navigation.compose)
             implementation(libs.androidx.lifecycle.viewmodel.compose)
+            implementation(libs.kotlinx.serialization.json)
         }
     }
 }

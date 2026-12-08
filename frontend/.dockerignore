@@ -1,0 +1,7 @@
+# Saídas locais de build e de IDE não entram no contexto da imagem.
+**/build/
+**/.gradle/
+**/.kotlin/
+**/node_modules/
+.idea/
+*.iml

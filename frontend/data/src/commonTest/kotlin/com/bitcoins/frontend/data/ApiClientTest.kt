@@ -1,0 +1,159 @@
+package com.bitcoins.frontend.data
+
+import com.bitcoins.shared.constants.ApiHeaders
+import com.bitcoins.shared.constants.ErrorCode
+import com.bitcoins.shared.contracts.AmountRequest
+import com.bitcoins.shared.contracts.ApiJson
+import com.bitcoins.shared.contracts.ErrorResponse
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.client.request.HttpRequestData
+import io.ktor.client.request.HttpResponseData
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ApiClientTest {
+    private val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
+    private var sessionExpiredSignals = 0
+    private var token: String? = "token-valido"
+    private val requests = mutableListOf<HttpRequestData>()
+
+    private fun client(handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData): ApiClient =
+        ApiClient(
+            engine =
+                MockEngine { request ->
+                    requests += request
+                    handler(request)
+                },
+            tokenProvider = { token },
+            onSessionExpired = { sessionExpiredSignals++ },
+        )
+
+    @Test
+    fun successDeserializesTheBodyWithTheSharedJson() =
+        runTest {
+            val api = client { respond("""{"amount":"10.00"}""", HttpStatusCode.OK, jsonHeaders) }
+
+            val result = api.get("/account/balance", AmountRequest.serializer())
+
+            assertEquals(ApiResult.Success(AmountRequest("10.00")), result)
+        }
+
+    @Test
+    fun requestUsesTheRelativeBaseTheBearerTokenAndJsonBody() =
+        runTest {
+            val api = client { respond("""{"amount":"10.00"}""", HttpStatusCode.Created, jsonHeaders) }
+
+            api.post(
+                "/account/deposits",
+                AmountRequest("10.00"),
+                AmountRequest.serializer(),
+                AmountRequest.serializer(),
+            )
+
+            val request = requests.single()
+            assertEquals(HttpMethod.Post, request.method)
+            assertEquals("/api/v1/account/deposits", request.url.encodedPath)
+            assertEquals("Bearer token-valido", request.headers[HttpHeaders.Authorization])
+            assertEquals("""{"amount":"10.00"}""", request.body.toByteArray().decodeToString())
+        }
+
+    @Test
+    fun extraHeadersAreSentWithThePost() =
+        runTest {
+            val api = client { respond("""{"amount":"10.00"}""", HttpStatusCode.Created, jsonHeaders) }
+
+            api.post(
+                "/account/deposits",
+                AmountRequest("10.00"),
+                AmountRequest.serializer(),
+                AmountRequest.serializer(),
+                headers = mapOf(ApiHeaders.IDEMPOTENCY_KEY to "6f9c2b1e-8d4a-4c3b-9e2f-1a7d5c0b3e84"),
+            )
+
+            assertEquals("6f9c2b1e-8d4a-4c3b-9e2f-1a7d5c0b3e84", requests.single().headers[ApiHeaders.IDEMPOTENCY_KEY])
+        }
+
+    @Test
+    fun withoutTokenNoAuthorizationHeaderIsSent() =
+        runTest {
+            token = null
+            val api = client { respond("{}", HttpStatusCode.OK, jsonHeaders) }
+
+            api.get("/quotes/current", AmountRequest.serializer())
+
+            assertNull(requests.single().headers[HttpHeaders.Authorization])
+        }
+
+    @Test
+    fun httpErrorBecomesApiFailureWithTheErrorResponse() =
+        runTest {
+            val error = errorBody(ErrorCode.INSUFFICIENT_BALANCE)
+            val api = client { respond(error, HttpStatusCode.UnprocessableEntity, jsonHeaders) }
+
+            val result = api.get("/investments/purchases", AmountRequest.serializer())
+
+            val failure = assertIs<ApiResult.ApiFailure>(result)
+            assertEquals(ErrorCode.INSUFFICIENT_BALANCE, failure.error.code)
+            assertEquals(0, sessionExpiredSignals)
+        }
+
+    @Test
+    fun networkFailureBecomesAResult() =
+        runTest {
+            val api = client { throw IllegalStateException("conexão recusada") }
+
+            assertEquals(ApiResult.NetworkFailure, api.get("/account/balance", AmountRequest.serializer()))
+        }
+
+    @Test
+    fun unreadableBodyBecomesUnexpectedResponse() =
+        runTest {
+            val html = headersOf(HttpHeaders.ContentType, "text/html")
+            val api = client { respond("<html>502</html>", HttpStatusCode.BadGateway, html) }
+
+            assertEquals(ApiResult.UnexpectedResponse(502), api.get("/account/balance", AmountRequest.serializer()))
+        }
+
+    @Test
+    fun unauthenticatedSignalsExpiredSession() =
+        runTest {
+            val api = client { respond(errorBody(ErrorCode.UNAUTHENTICATED), HttpStatusCode.Unauthorized, jsonHeaders) }
+
+            val result = api.get("/account/balance", AmountRequest.serializer())
+
+            assertIs<ApiResult.ApiFailure>(result)
+            assertEquals(1, sessionExpiredSignals)
+        }
+
+    @Test
+    fun invalidCredentialsIsAlso401ButDoesNotSignalExpiredSession() =
+        runTest {
+            val api =
+                client { respond(errorBody(ErrorCode.INVALID_CREDENTIALS), HttpStatusCode.Unauthorized, jsonHeaders) }
+
+            val result =
+                api.post(
+                    "/auth/login",
+                    AmountRequest(),
+                    AmountRequest.serializer(),
+                    AmountRequest.serializer(),
+                )
+
+            assertTrue(result is ApiResult.ApiFailure && result.error.code == ErrorCode.INVALID_CREDENTIALS)
+            assertEquals(0, sessionExpiredSignals)
+        }
+
+    private fun errorBody(code: ErrorCode): String =
+        ApiJson.encodeToString(ErrorResponse.serializer(), ErrorResponse(code, code.message, emptyList(), "req-1"))
+}
