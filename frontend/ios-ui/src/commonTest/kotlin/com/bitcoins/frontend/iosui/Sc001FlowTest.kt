@@ -89,7 +89,9 @@ class Sc001FlowTest {
         val title = "$verb $amount"
         // Se a folha não abrir, a falha mostra a tela inteira (todas as raízes, a folha é um popup).
         if (onAllNodesWithText(title).fetchSemanticsNodes().isEmpty()) {
-            fail("Folha de confirmação sem '$title'. Tela:\n${onAllNodes(isRoot()).printToString()}")
+            val roots = onAllNodes(isRoot())
+            val screen = roots.fetchSemanticsNodes().indices.joinToString("\n") { roots[it].printToString() }
+            fail("Folha de confirmação sem '$title'. Tela:\n$screen")
         }
         onNodeWithText(title).assertIsDisplayed()
         onNodeWithText("Confirmar").performClick()
