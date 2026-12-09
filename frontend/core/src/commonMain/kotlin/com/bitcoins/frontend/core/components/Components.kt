@@ -5,11 +5,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.Button
@@ -17,20 +20,27 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -79,7 +89,7 @@ fun AmountField(
 
 /**
  * Campo de texto de formulário (nome, email). O erro chega pronto em [error], com o texto pt-BR do
- * código do campo.
+ * código do campo. Com [labelAbove], o rótulo fica fixo acima do campo, que ganha cantos de 12.
  */
 @Composable
 fun TextInputField(
@@ -91,25 +101,30 @@ fun TextInputField(
     placeholder: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
     enabled: Boolean = true,
+    labelAbove: Boolean = false,
 ) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        placeholder = placeholder?.let { { Text(it) } },
-        supportingText = error?.let { { Text(it) } },
-        isError = error != null,
-        enabled = enabled,
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-        modifier = modifier.fillMaxWidth(),
-    )
+    FieldFrame(label = label, labelAbove = labelAbove, modifier = modifier) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = if (labelAbove) null else ({ Text(label) }),
+            placeholder = placeholder?.let { { Text(it) } },
+            supportingText = error?.let { { Text(it) } },
+            isError = error != null,
+            enabled = enabled,
+            singleLine = true,
+            shape = if (labelAbove) BitcoinsShapes.field else OutlinedTextFieldDefaults.shape,
+            keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+            modifier = Modifier.fillMaxWidth().describedBy(label, labelAbove),
+        )
+    }
 }
 
 /**
  * Campo de senha com o conteúdo oculto. O texto continua sendo do ViewModel: o que o usuário digita
  * vai para [onValueChange], e um valor novo vindo do ViewModel (senha limpa após falha) volta ao
- * campo.
+ * campo. Com [labelAbove], o rótulo fica fixo acima do campo; com [revealToggle], o campo ganha o
+ * botão "Mostrar"/"Ocultar".
  */
 @Composable
 fun PasswordField(
@@ -118,8 +133,12 @@ fun PasswordField(
     label: String,
     modifier: Modifier = Modifier,
     error: String? = null,
+    placeholder: String? = null,
     enabled: Boolean = true,
+    labelAbove: Boolean = false,
+    revealToggle: Boolean = false,
 ) {
+    var revealed by remember { mutableStateOf(false) }
     val fieldState = rememberTextFieldState(value)
     val currentValue by rememberUpdatedState(value)
     val currentOnValueChange by rememberUpdatedState(onValueChange)
@@ -131,20 +150,57 @@ fun PasswordField(
             if (typed != currentValue) currentOnValueChange(typed)
         }
     }
-    OutlinedSecureTextField(
-        state = fieldState,
-        label = { Text(label) },
-        supportingText = error?.let { { Text(it) } },
-        isError = error != null,
-        enabled = enabled,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        modifier = modifier.fillMaxWidth(),
-    )
+    FieldFrame(label = label, labelAbove = labelAbove, modifier = modifier) {
+        OutlinedSecureTextField(
+            state = fieldState,
+            label = if (labelAbove) null else ({ Text(label) }),
+            placeholder = placeholder?.let { { Text(it) } },
+            trailingIcon =
+                if (revealToggle) {
+                    {
+                        TextButton(onClick = { revealed = !revealed }, modifier = Modifier.padding(end = 4.dp)) {
+                            Text(if (revealed) "Ocultar" else "Mostrar")
+                        }
+                    }
+                } else {
+                    null
+                },
+            supportingText = error?.let { { Text(it) } },
+            isError = error != null,
+            enabled = enabled,
+            textObfuscationMode =
+                if (revealed) TextObfuscationMode.Visible else TextObfuscationMode.RevealLastTyped,
+            shape = if (labelAbove) BitcoinsShapes.field else OutlinedTextFieldDefaults.shape,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            modifier = Modifier.fillMaxWidth().describedBy(label, labelAbove),
+        )
+    }
 }
+
+/** Moldura do campo: com [labelAbove], o rótulo vai como texto fixo acima do [field]. */
+@Composable
+private fun FieldFrame(
+    label: String,
+    labelAbove: Boolean,
+    modifier: Modifier = Modifier,
+    field: @Composable () -> Unit,
+) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (labelAbove) Text(label, style = MaterialTheme.typography.labelLarge)
+        field()
+    }
+}
+
+/** Sem o rótulo flutuante, o campo é descrito pelo próprio [label] para leitores de tela. */
+private fun Modifier.describedBy(
+    label: String,
+    labelAbove: Boolean,
+): Modifier = if (labelAbove) semantics { contentDescription = label } else this
 
 /**
  * Botão principal em pílula; mostra progresso e fica desabilitado enquanto [loading].
  * [containerColor] troca o fundo (a venda usa o laranja de `BitcoinsAccents`); o texto segue branco.
+ * [shape] troca a pílula e [trailingIcon] acrescenta um ícone depois do texto.
  */
 @Composable
 fun PrimaryButton(
@@ -154,11 +210,13 @@ fun PrimaryButton(
     enabled: Boolean = true,
     loading: Boolean = false,
     containerColor: Color = MaterialTheme.colorScheme.primary,
+    shape: Shape = BitcoinsShapes.pill,
+    trailingIcon: ImageVector? = null,
 ) {
     Button(
         onClick = onClick,
         enabled = enabled && !loading,
-        shape = BitcoinsShapes.pill,
+        shape = shape,
         colors = ButtonDefaults.buttonColors(containerColor = containerColor),
         modifier = modifier.fillMaxWidth().heightIn(min = MinTouchTarget),
     ) {
@@ -166,6 +224,10 @@ fun PrimaryButton(
             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
         } else {
             Text(text)
+            if (trailingIcon != null) {
+                Spacer(Modifier.width(8.dp))
+                Icon(trailingIcon, contentDescription = null, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }

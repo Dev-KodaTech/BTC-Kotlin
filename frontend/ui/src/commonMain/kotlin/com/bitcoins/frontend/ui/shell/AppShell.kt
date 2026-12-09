@@ -45,20 +45,24 @@ class ShellNavigation(
 /**
  * Moldura da aplicação. Com [navigation] (área logada) em janela larga, o menu fica na lateral; em
  * janela estreita, vira uma faixa rolável sob o cabeçalho. Sem [navigation] (login e cadastro), só o
- * cabeçalho com a marca. O [content] é o mesmo nas três formas e não é recriado ao trocar de uma
+ * cabeçalho com a marca. Com [fullBleed] (login), nem o cabeçalho: a tela ocupa a janela inteira e
+ * traz a própria marca. O [content] é o mesmo em todas as formas e não é recriado ao trocar de uma
  * para outra.
  */
 @Composable
 fun AppShell(
     navigation: ShellNavigation?,
     modifier: Modifier = Modifier,
+    fullBleed: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val currentContent by rememberUpdatedState(content)
     val body = remember { movableContentOf { currentContent() } }
     Surface(color = MaterialTheme.colorScheme.background, modifier = modifier.fillMaxSize()) {
         BoxWithConstraints {
-            if (navigation != null && maxWidth >= SIDEBAR_BREAKPOINT.dp) {
+            if (fullBleed) {
+                Box(Modifier.fillMaxSize()) { body() }
+            } else if (navigation != null && maxWidth >= SIDEBAR_BREAKPOINT.dp) {
                 Row(Modifier.fillMaxSize()) {
                     Sidebar(navigation, Modifier.width(SIDEBAR_WIDTH.dp).fillMaxHeight())
                     Box(Modifier.weight(1f).fillMaxHeight()) { body() }
