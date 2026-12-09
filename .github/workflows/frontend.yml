@@ -54,7 +54,7 @@ jobs:
 
   # Alvos iOS: testes nativos e framework só rodam em macOS Apple Silicon (specs/002-ios-app/research.md R-01, R-12).
   ios:
-    runs-on: macos-latest
+    runs-on: macos-15
     defaults:
       run:
         working-directory: frontend
