@@ -1,0 +1,9 @@
+// Configuração Release do aplicativo iOS (specs/002-ios-app/research.md R-10).
+//
+// Não é executável nesta versão (FR-028): não há distribuição nem endereço de produção, por isso
+// API_BASE_URL fica vazia e o aplicativo para ao abrir com "ApiBaseUrl ausente no Info.plist". Sem
+// ATS_LOCAL: a exceção de ATS para a rede local existe só em Debug.
+
+API_BASE_URL =
+BUNDLE_ID = com.bitcoins.ios
+APP_NAME = Bitcoins

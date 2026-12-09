@@ -13,11 +13,29 @@ sealed interface ApiResult<out T> {
         val error: ErrorResponse,
     ) : ApiResult<Nothing>
 
-    /** Sem resposta: rede indisponível ou requisição interrompida. */
-    data object NetworkFailure : ApiResult<Nothing>
+    /**
+     * Sem resposta: rede indisponível, tempo esgotado ou requisição interrompida. A [cause] é
+     * decidida pelo sistema do aparelho no momento da falha, não pelo erro do motor
+     * (specs/002-ios-app/data-model.md §3.1 `NetworkFailure.cause`; research.md R-09).
+     */
+    data class NetworkFailure(
+        val cause: NetworkFailureCause,
+    ) : ApiResult<Nothing>
 
     /** Resposta fora do contrato (por exemplo, página HTML de erro do proxy). */
     data class UnexpectedResponse(
         val status: Int,
     ) : ApiResult<Nothing>
+}
+
+/**
+ * Por que a requisição ficou sem resposta (specs/002-ios-app/data-model.md §3.1
+ * `NetworkFailure.cause`; research.md R-09).
+ */
+enum class NetworkFailureCause {
+    /** O aparelho está sem rede. */
+    OFFLINE,
+
+    /** Há rede, mas a plataforma não respondeu: conexão recusada, tempo esgotado ou queda. */
+    PLATFORM_UNAVAILABLE,
 }

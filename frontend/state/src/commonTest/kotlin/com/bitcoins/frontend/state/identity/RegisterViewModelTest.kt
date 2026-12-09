@@ -1,6 +1,7 @@
 package com.bitcoins.frontend.state.identity
 
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
@@ -169,7 +170,7 @@ class RegisterViewModelTest {
     @Test
     fun networkFailureShowsAConnectionMessage() =
         runTest {
-            api.registerResult = ApiResult.NetworkFailure
+            api.registerResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             fill()
 
             viewModel.submit()

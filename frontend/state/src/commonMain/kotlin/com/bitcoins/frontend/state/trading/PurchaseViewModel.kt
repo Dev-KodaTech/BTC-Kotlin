@@ -116,7 +116,7 @@ class PurchaseViewModel(
                     current.copy(loadError = UiMessages.queryFailure(result.error))
                 }
 
-                ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+                is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
                     current.copy(loadError = UiMessages.transportFailure(result))
                 }
             }
@@ -141,7 +141,7 @@ class PurchaseViewModel(
             }
 
             // Sem resposta, a compra pode ter sido gravada: a repetição usa a mesma chave.
-            ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+            is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
                 done.copy(error = UNCONFIRMED)
             }
         }
@@ -200,7 +200,7 @@ class PurchaseViewModel(
     companion object {
         const val UNCONFIRMED =
             "Não foi possível confirmar a compra. Tente de novo: se ela já tiver sido registrada, não " +
-                "será feita outra vez."
+                "será feita outra vez. " + UiMessages.CHECK_STATEMENT_BEFORE_RETRYING
 
         private const val AMOUNT = "amount"
     }

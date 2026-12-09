@@ -21,3 +21,5 @@ indent_size = 2
 [*.kt]
 # Composables são substantivos em PascalCase (regras do io.nlopez.compose.rules).
 ktlint_function_naming_ignore_when_annotated_with = Composable
+# Cores extras do tema por esquema claro e escuro (core/theme/Theme.kt; specs/002-ios-app R-08).
+compose_allowed_composition_locals = LocalExtraColors

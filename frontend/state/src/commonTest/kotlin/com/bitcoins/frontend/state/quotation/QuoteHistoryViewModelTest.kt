@@ -1,6 +1,7 @@
 package com.bitcoins.frontend.state.quotation
 
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.home.FakeQuotationApi
 import com.bitcoins.frontend.state.identity.apiError
@@ -141,7 +142,7 @@ class QuoteHistoryViewModelTest {
             api.historyResult = ApiResult.Success(QuoteHistoryResponse(listOf(at0800)))
             viewModel.refresh()
 
-            api.historyResult = ApiResult.NetworkFailure
+            api.historyResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.refresh()
 
             val state = viewModel.state.value

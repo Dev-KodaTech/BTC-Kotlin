@@ -2,6 +2,7 @@ package com.bitcoins.frontend.state.account
 
 import app.cash.turbine.test
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.identity.apiError
@@ -368,7 +369,7 @@ class StatementViewModelTest {
     fun networkFailureKeepsTheLastListAndShowsTheMessage() =
         runTest {
             viewModel.refresh()
-            api.statementResult = ApiResult.NetworkFailure
+            api.statementResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
 
             viewModel.nextPage()
 

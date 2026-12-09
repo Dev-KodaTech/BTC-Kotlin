@@ -77,7 +77,7 @@ class DepositViewModel(
                         current.copy(loadError = UiMessages.queryFailure(result.error))
                     }
 
-                    ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+                    is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
                         current.copy(loadError = UiMessages.transportFailure(result))
                     }
                 }
@@ -125,7 +125,7 @@ class DepositViewModel(
             }
 
             // Sem resposta, o depósito pode ter sido gravado: a repetição usa a mesma chave.
-            ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+            is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
                 done.copy(error = UNCONFIRMED)
             }
         }
@@ -178,7 +178,7 @@ class DepositViewModel(
     companion object {
         const val UNCONFIRMED =
             "Não foi possível confirmar o depósito. Tente de novo: se ele já tiver sido registrado, não " +
-                "será feito outra vez."
+                "será feito outra vez. " + UiMessages.CHECK_STATEMENT_BEFORE_RETRYING
 
         private const val AMOUNT = "amount"
     }

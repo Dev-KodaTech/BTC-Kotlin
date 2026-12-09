@@ -1,6 +1,7 @@
 package com.bitcoins.frontend.state.home
 
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.FakeAccountApi
 import com.bitcoins.frontend.state.identity.apiError
@@ -107,7 +108,7 @@ class HomeQuoteStateTest {
         runTest {
             viewModel.refresh()
             val shown = viewModel.state.value.quote
-            quotes.result = ApiResult.NetworkFailure
+            quotes.result = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
 
             viewModel.refresh()
 

@@ -1,6 +1,7 @@
 package com.bitcoins.frontend.state.identity
 
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.session.SessionState
 import com.bitcoins.frontend.state.session.SessionStore
@@ -178,7 +179,7 @@ class LoginViewModelTest {
             viewModel.submit()
             assertEquals(UiMessages.UNEXPECTED_RESPONSE, viewModel.state.value.error)
 
-            api.loginResult = ApiResult.NetworkFailure
+            api.loginResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
             assertEquals(UiMessages.NETWORK_FAILURE, viewModel.state.value.error)
         }

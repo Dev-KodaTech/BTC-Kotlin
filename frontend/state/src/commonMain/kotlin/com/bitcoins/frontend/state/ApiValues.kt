@@ -26,7 +26,7 @@ internal fun formatDate(isoDate: String): String = BrFormat.isoDate(isoDate) ?: 
  */
 internal fun ApiResult<*>.isInconclusive(): Boolean =
     when (this) {
-        ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> true
+        is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> true
         is ApiResult.Success -> false
         is ApiResult.ApiFailure -> error.code in INCONCLUSIVE_CODES
     }

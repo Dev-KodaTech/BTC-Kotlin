@@ -18,15 +18,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.bitcoins.frontend.core.components.BitcoinsCard
+import com.bitcoins.frontend.core.components.DotChartData
+import com.bitcoins.frontend.core.components.DotChartPoint
 import com.bitcoins.frontend.core.components.ErrorNotice
+import com.bitcoins.frontend.core.components.LabeledValue
 import com.bitcoins.frontend.core.components.LoadingState
+import com.bitcoins.frontend.core.components.QuoteChartTimeRange
+import com.bitcoins.frontend.core.components.QuoteDotChart
 import com.bitcoins.frontend.core.theme.BitcoinsAccents
 import com.bitcoins.frontend.core.theme.tabular
 import com.bitcoins.frontend.state.quotation.QuoteChart
 import com.bitcoins.frontend.state.quotation.QuoteHistoryItem
 import com.bitcoins.frontend.state.quotation.QuoteHistoryUiState
 import com.bitcoins.frontend.state.quotation.QuoteHistoryViewModel
-import com.bitcoins.frontend.ui.LabeledValue
 import com.bitcoins.frontend.ui.PageLayout
 import com.bitcoins.frontend.ui.TableCell
 
@@ -102,7 +106,8 @@ private fun ChartCard(
     BitcoinsCard(modifier = modifier) {
         Text("Variação nas últimas 24 horas", style = MaterialTheme.typography.titleMedium)
         QuoteDotChart(
-            chart = chart,
+            data = chart.toDotChartData(),
+            contentDescription = CHART_DESCRIPTION,
             height = CHART_HEIGHT.dp,
             timeRange = QuoteChartTimeRange(start = state.items.first().markAt, end = state.items.last().markAt),
         )
@@ -181,3 +186,17 @@ private fun PointRow(
 private const val CHART_HEIGHT = 260
 private const val LATEST_CARD_WIDTH = 280
 private const val ROW_MIN_HEIGHT = 36
+
+/** O que o leitor de tela anuncia no desenho do gráfico; a tabela ao lado traz cada ponto. */
+internal const val CHART_DESCRIPTION = "Gráfico de pontos dos preços de compra e de venda coletados"
+
+/** O gráfico do histórico no tipo de entrada do gráfico de `core`, que não conhece `state`. */
+internal fun QuoteChart.toDotChartData(): DotChartData =
+    DotChartData(
+        points = points.map { DotChartPoint(it.minuteOffset, it.buyPrice, it.sellPrice) },
+        spanMinutes = spanMinutes,
+        minValue = minPrice,
+        maxValue = maxPrice,
+        minLabel = minPriceLabel,
+        maxLabel = maxPriceLabel,
+    )

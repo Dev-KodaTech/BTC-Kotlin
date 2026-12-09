@@ -83,6 +83,11 @@ jobs:
       - name: Framework do aplicativo (simulador)
         run: ./gradlew :ios-app:linkDebugFrameworkIosSimulatorArm64
 
+      # Projeto Xcode inteiro, sem assinatura (specs/002-ios-app/research.md R-12, R-16); a fase
+      # "Compile Kotlin Framework" do projeto chama o Gradle com o JAVA_HOME do setup-java.
+      - name: Aplicativo iOS (xcodebuild, simulador)
+        run: xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
   # Na main, publica a imagem no GitHub Container Registry; /shared entra como contexto nomeado.
   image:
     needs: build

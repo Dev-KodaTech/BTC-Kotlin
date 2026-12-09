@@ -1,0 +1,17 @@
+// Configuração Debug do aplicativo iOS (specs/002-ios-app/research.md R-10, R-16).
+//
+// No xcconfig, `//` começa um comentário mesmo dentro de um valor: o `$()` vazio entre as duas
+// barras impede isso, e o Xcode o expande para nada (`http://localhost:8080/api/v1`).
+//
+// `localhost` serve ao simulador. No aparelho, copie Local.xcconfig.example para Local.xcconfig (fora
+// do Git) e troque pelo IP do Mac na rede local, junto com BUNDLE_ID e DEVELOPMENT_TEAM.
+
+API_BASE_URL = http:/$()/localhost:8080/api/v1
+BUNDLE_ID = com.bitcoins.ios
+APP_NAME = Bitcoins
+
+// Exceção de ATS para a rede local (NSAllowsLocalNetworking) ativa nesta configuração: o Info.plist a
+// inclui dentro de `#if DEBUG`, e só a configuração Debug define DEBUG=1 no pré-processamento.
+ATS_LOCAL = YES
+
+#include? "Local.xcconfig"

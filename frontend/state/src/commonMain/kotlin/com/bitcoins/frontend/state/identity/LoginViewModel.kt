@@ -82,7 +82,7 @@ class LoginViewModel(
                 done.withApiError(result.error)
             }
 
-            ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+            is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
                 done.copy(error = UiMessages.transportFailure(result))
             }
         }

@@ -28,7 +28,7 @@ internal fun ApiResult<QuoteResponse>.toReferenceQuote(): QuoteUiState =
             QuoteUiState.Unavailable(message)
         }
 
-        ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+        is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
             QuoteUiState.Unavailable(UiMessages.transportFailure(this).orEmpty())
         }
     }

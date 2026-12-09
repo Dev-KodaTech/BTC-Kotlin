@@ -42,16 +42,36 @@ class SessionStore(
 
     /** Token vigente, ou `null`. Encerra a sessão se o token já expirou. */
     fun currentToken(): String? {
-        val active = mutableState.value as? SessionState.Active
-        if (active != null && now() >= active.expiresAt) expire()
+        checkExpiry()
         return (mutableState.value as? SessionState.Active)?.token
     }
 
-    /** Encerra a sessão por expiração (local ou `UNAUTHENTICATED` da API). */
-    fun expire() {
-        if (mutableState.value !is SessionState.Active) return
-        clear()
-        mutableState.value = SessionState.Expired
+    /** Encerra a sessão se o relógio já alcançou `expiresAt` (FR-017b). */
+    fun checkExpiry() {
+        val active = mutableState.value as? SessionState.Active ?: return
+        if (now() >= active.expiresAt) expire()
+    }
+
+    /**
+     * Encerra a sessão por expiração (local ou `UNAUTHENTICATED` da API). [notice] é o motivo
+     * adicional mostrado no login; uma chamada com motivo sobrescreve uma expiração anterior sem
+     * motivo, e uma sem motivo não apaga o de antes (specs/002-ios-app/data-model.md §1.1).
+     */
+    fun expire(notice: String? = null) {
+        when (val current = mutableState.value) {
+            is SessionState.Active -> {
+                clear()
+                mutableState.value = SessionState.Expired(notice)
+            }
+
+            is SessionState.Expired -> {
+                if (notice != null && current.notice == null) mutableState.value = SessionState.Expired(notice)
+            }
+
+            SessionState.Anonymous -> {
+                Unit
+            }
+        }
     }
 
     fun logout() {
@@ -74,7 +94,7 @@ class SessionStore(
 
             now() >= stored.expiresAt -> {
                 clear()
-                SessionState.Expired
+                SessionState.Expired()
             }
 
             else -> {

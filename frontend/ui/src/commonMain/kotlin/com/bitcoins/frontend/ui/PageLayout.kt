@@ -115,24 +115,6 @@ internal fun PillBadge(
     }
 }
 
-/** Valor com o rótulo pequeno em cima; [alignEnd] alinha os dois à direita, como coluna de números. */
-@Composable
-internal fun LabeledValue(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    alignEnd: Boolean = false,
-) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = if (alignEnd) Alignment.End else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(value, style = MaterialTheme.typography.bodyLarge.tabular())
-    }
-}
-
 /** Linha de rótulo e valor, o valor alinhado à direita; usada nos cartões de tela estreita. */
 @Composable
 internal fun ValueRow(

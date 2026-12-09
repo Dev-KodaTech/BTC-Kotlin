@@ -1,6 +1,7 @@
 package com.bitcoins.frontend.state.account
 
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.identity.MemorySessionStorage
@@ -55,12 +56,15 @@ class DepositViewModelTest {
     @Test
     fun refreshFailureKeepsTheScreenUsableAndExplains() =
         runTest {
-            api.balanceResult = ApiResult.NetworkFailure
+            api.balanceResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
 
             viewModel.refresh()
 
             assertNull(viewModel.state.value.balance)
-            assertEquals(UiMessages.transportFailure(ApiResult.NetworkFailure), viewModel.state.value.loadError)
+            assertEquals(
+                UiMessages.transportFailure(ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)),
+                viewModel.state.value.loadError,
+            )
         }
 
     @Test
@@ -221,7 +225,10 @@ class DepositViewModelTest {
         runTest {
             // A resposta pode ter se perdido depois de o depósito ser gravado: a repetição usa a mesma
             // chave e não deposita duas vezes (FR-055).
-            listOf(ApiResult.NetworkFailure, ApiResult.UnexpectedResponse(502)).forEach { failure ->
+            listOf(
+                ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
+                ApiResult.UnexpectedResponse(502),
+            ).forEach { failure ->
                 viewModel.onAmountChange("100")
                 api.depositResult = failure
 
@@ -250,7 +257,7 @@ class DepositViewModelTest {
         runTest {
             val inconclusive =
                 listOf(
-                    ApiResult.NetworkFailure,
+                    ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
                     ApiResult.UnexpectedResponse(502),
                     apiError(ErrorCode.OPERATION_IN_PROGRESS),
                     apiError(ErrorCode.SERVICE_UNAVAILABLE),
@@ -278,7 +285,7 @@ class DepositViewModelTest {
             viewModel.submit()
             viewModel.submit()
 
-            api.depositResult = ApiResult.NetworkFailure
+            api.depositResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
             viewModel.onAmountChange("150")
             viewModel.submit()
@@ -292,7 +299,7 @@ class DepositViewModelTest {
     fun anotherAmountDoesNotOverwriteThePendingKey() =
         runTest {
             viewModel.onAmountChange("100")
-            api.depositResult = ApiResult.NetworkFailure
+            api.depositResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
 
             viewModel.onAmountChange("200")
@@ -328,7 +335,7 @@ class DepositViewModelTest {
     fun erasingAndRetypingTheSameAmountKeepsThePendingKey() =
         runTest {
             viewModel.onAmountChange("100")
-            api.depositResult = ApiResult.NetworkFailure
+            api.depositResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
 
             viewModel.onAmountChange("")
@@ -343,7 +350,7 @@ class DepositViewModelTest {
     fun thePendingKeySurvivesLeavingTheScreenOrReloadingThePage() =
         runTest {
             viewModel.onAmountChange("100")
-            api.depositResult = ApiResult.NetworkFailure
+            api.depositResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
 
             // Nova tela (voltar ao início, recarregar a página): outro ViewModel, o mesmo armazenamento da sessão.
@@ -366,7 +373,7 @@ class DepositViewModelTest {
             // e deposita R$ 100,00 com chave própria. Ao entrar de novo, Ana repete o pedido com a chave
             // original, e a operação não é feita duas vezes (FR-055).
             viewModel.onAmountChange("100")
-            api.depositResult = ApiResult.NetworkFailure
+            api.depositResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
 
             customer = "bruno@exemplo.com"

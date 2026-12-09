@@ -137,7 +137,7 @@ Não há `contracts/` nesta feature: o contrato é o da 001
 │   │   └── src/
 │   │       ├── commonMain/kotlin/.../core/
 │   │       │   ├── theme/Theme.kt            # BitcoinsTheme(darkTheme); darkColorScheme; BitcoinsExtraColors (R-08)
-│   │       │   ├── components/Components.kt  # + LabeledValue (movido de ui/PageLayout, R-08)
+│   │       │   ├── components/LabeledValue.kt # movido de ui/PageLayout (R-08); arquivo próprio pelo limite de funções do detekt
 │   │       │   ├── components/DotChart.kt    # QuoteDotChart movido de ui/quotation (R-08) com tipo de entrada próprio (DotChartData): core não conhece state
 │   │       │   └── accessibility/SpokenValues.kt # números por extenso pt-BR (R-06)
 │   │       └── commonTest/kotlin/.../core/
@@ -155,7 +155,7 @@ Não há `contracts/` nesta feature: o contrato é o da 001
 │   │       ├── commonMain/kotlin/.../state/
 │   │       │   ├── session/InMemorySessionStorage.kt, SessionScope.kt, SessionExpiryWatcher.kt
 │   │       │   ├── cache/ReadCache.kt, Freshness.kt
-│   │       │   ├── platform/Connectivity.kt, AppLifecycle.kt, RefreshTriggers.kt   # portas e gatilhos
+│   │       │   ├── platform/Connectivity.kt, AppLifecycle.kt, RefreshTriggers.kt, RefreshReason.kt   # portas e gatilhos
 │   │       │   ├── AmountEntry.kt            # normalização do valor digitado (R-11 D-9)
 │   │       │   ├── identity/RegisterViewModel.kt   # + login automático (D-7)
 │   │       │   ├── account/StatementViewModel.kt   # + período invertido local, appendNextPage (D-8, D-14)
@@ -194,7 +194,7 @@ Não há `contracts/` nesta feature: o contrato é o da 001
 │   │   ├── build.gradle.kts                  # binaries.framework { baseName = "BitcoinsApp"; isStatic = true }
 │   │   └── src/iosMain/kotlin/.../iosapp/
 │   │       ├── MainViewController.kt         # ComposeUIViewController { BitcoinsTheme { BitcoinsApp(deps) } }
-│   │       ├── AppDependencies.kt            # composição manual: SessionStore, ReadCache, PendingRequests, APIs
+│   │       ├── IosAppDependencies.kt         # composição manual: SessionStore, ReadCache, PendingRequests, APIs
 │   │       ├── AppConfig.kt                  # ApiBaseUrl de NSBundle (R-10)
 │   │       ├── NetworkPathConnectivity.kt    # nw_path_monitor (R-09)
 │   │       └── UiApplicationLifecycle.kt     # NSNotificationCenter (R-11 D-5); alimenta PrivacyCover (ios-ui)

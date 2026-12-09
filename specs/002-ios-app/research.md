@@ -118,6 +118,19 @@ segue `CONFIGURATION` (Debug/Release). O `project.pbxproj` é escrito a partir d
 KMP-App-Template, com nomes adaptados. **A VERIFICAR** na primeira tarefa do `ios-app`: abrir no
 Xcode 26.3 e aceitar a atualização de formato do projeto, se oferecida.
 
+**Resultado da verificação (T049, 2026-12-09)**: o `project.pbxproj` foi escrito no layout do
+template (grupos clássicos, `objectVersion = 56`). O `xcodebuild` do Xcode 26.3 lista target,
+configurações e scheme e compila, sem conversão de formato, para aparelho
+(`generic/platform=iOS`) e para simulador (`generic/platform=iOS Simulator`), ambos com
+`CODE_SIGNING_ALLOWED=NO` no Mac Intel. Se a interface do Xcode oferecer "Update to recommended
+settings" ao abrir o projeto, a atualização pode ser aceita. Dois ajustes em relação ao script e às
+settings acima: (1) o Xcode não carrega o perfil do shell e, no Mac de desenvolvimento, o JDK é o
+`openjdk@21` do Homebrew, que `/usr/libexec/java_home` não encontra; o script procura então
+`openjdk@25`, `openjdk@21` e `openjdk` em `/opt/homebrew/opt` e `/usr/local/opt` e falha com
+mensagem explícita se nada existir; (2) `EXCLUDED_ARCHS[sdk=iphonesimulator*] = x86_64`, porque o
+build genérico de simulador inclui `x86_64` e não há `iosX64` (R-01). `OTHER_LDFLAGS` recebe
+`-framework BitcoinsApp`, como no template.
+
 **Rationale**: é o fluxo documentado pela JetBrains para projetos sem CocoaPods ou SPM; framework
 estático é o padrão do template e evita assinatura de framework dinâmico embutido. `JAVA_HOME` é
 exportado porque o `PATH` dos scripts do Xcode não inclui o Homebrew; o Gradle precisa de um JDK

@@ -110,7 +110,7 @@ class HomeViewModel(
                     done.copy(error = UiMessages.queryFailure(result.error))
                 }
 
-                ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+                is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
                     done.copy(error = UiMessages.transportFailure(result))
                 }
             }
@@ -136,7 +136,7 @@ class HomeViewModel(
                         }
                     }
 
-                    ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+                    is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
                         previous ?: QuoteUiState.Unavailable(UiMessages.transportFailure(result).orEmpty())
                     }
                 }
@@ -158,7 +158,7 @@ class HomeViewModel(
                         previous ?: VolumeUiState.Unavailable(UiMessages.queryFailure(result.error))
                     }
 
-                    ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+                    is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
                         previous ?: VolumeUiState.Unavailable(UiMessages.transportFailure(result).orEmpty())
                     }
                 }
