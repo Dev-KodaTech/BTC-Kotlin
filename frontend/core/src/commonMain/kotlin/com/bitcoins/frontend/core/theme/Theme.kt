@@ -1,18 +1,25 @@
 package com.bitcoins.frontend.core.theme
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
  * Paleta Material 3 clara do redesign "verde claro": fundo verde-acinzentado, cartões brancos com
- * contorno, verde-floresta como cor principal e menta no destaque. Somente tema claro.
+ * contorno, verde-floresta como cor principal e menta no destaque.
  */
-private val BitcoinsColors =
+internal val BitcoinsLightColors: ColorScheme =
     lightColorScheme(
         primary = Color(0xFF1F5C45),
         onPrimary = Color(0xFFFFFFFF),
@@ -33,9 +40,90 @@ private val BitcoinsColors =
         surfaceContainerHighest = Color(0xFFE5ECE7),
         outline = Color(0xFF7A8C82),
         outlineVariant = Color(0xFFDCE7E0),
+        error = Color(0xFFB3261E), // o padrão do Material 3, explícito para o ContrastTest
         errorContainer = Color(0xFFFFDAD6),
         onErrorContainer = Color(0xFF410002),
     )
+
+/**
+ * Paleta escura derivada da clara (specs/002-ios-app/research.md R-06 e R-08): o verde-floresta
+ * vira contêiner, a menta vira a cor principal e os fundos são verdes quase pretos. Os pares de
+ * texto têm 4,5:1 e os de ícone e gráfico 3:1, medidos por `ContrastTest` (SC-008).
+ */
+internal val BitcoinsDarkColors: ColorScheme =
+    darkColorScheme(
+        primary = Color(0xFF8DD5B3),
+        onPrimary = Color(0xFF003825),
+        primaryContainer = Color(0xFF1F5C45),
+        onPrimaryContainer = Color(0xFFA9EFCF),
+        secondaryContainer = Color(0xFF24453A),
+        onSecondaryContainer = Color(0xFFDDF5E8),
+        background = Color(0xFF0F1713),
+        onBackground = Color(0xFFDDE7E1),
+        surface = Color(0xFF151F1A),
+        onSurface = Color(0xFFDDE7E1),
+        surfaceVariant = Color(0xFF3F4D46),
+        onSurfaceVariant = Color(0xFFBCCBC2),
+        surfaceContainerLowest = Color(0xFF0A120E),
+        surfaceContainerLow = Color(0xFF17211C),
+        surfaceContainer = Color(0xFF1B2620),
+        surfaceContainerHigh = Color(0xFF25302A),
+        surfaceContainerHighest = Color(0xFF303B35),
+        outline = Color(0xFF87978E),
+        outlineVariant = Color(0xFF3F4D46),
+        error = Color(0xFFFFB4AB),
+        onError = Color(0xFF690005),
+        errorContainer = Color(0xFF93000A),
+        onErrorContainer = Color(0xFFFFDAD6),
+    )
+
+/**
+ * Cores fora do esquema Material, uma instância por esquema: a venda usa o laranja do gráfico de
+ * cotações; ganho e perda acompanham sinal e ícone (FR-015); as duas séries do gráfico de
+ * cotações. Lidas com [BitcoinsExtraColors.current].
+ */
+@Immutable
+data class ExtraColors(
+    val sell: Color,
+    val sellContainer: Color,
+    val onSellContainer: Color,
+    val gain: Color,
+    val loss: Color,
+    val chartBuy: Color,
+    val chartSell: Color,
+)
+
+internal val LightExtraColors =
+    ExtraColors(
+        sell = Color(0xFFB4561F),
+        sellContainer = Color(0xFFFBE4D5),
+        onSellContainer = Color(0xFF6B2F0C),
+        gain = BitcoinsLightColors.primary,
+        loss = BitcoinsLightColors.error,
+        chartBuy = BitcoinsLightColors.primary,
+        chartSell = Color(0xFFB4561F),
+    )
+
+internal val DarkExtraColors =
+    ExtraColors(
+        sell = Color(0xFFFFB68A),
+        sellContainer = Color(0xFF6B2F0C),
+        onSellContainer = Color(0xFFFBE4D5),
+        gain = BitcoinsDarkColors.primary,
+        loss = BitcoinsDarkColors.error,
+        chartBuy = BitcoinsDarkColors.primary,
+        chartSell = Color(0xFFFFB68A),
+    )
+
+private val LocalExtraColors = staticCompositionLocalOf { LightExtraColors }
+
+/** Cores extras do esquema em uso (claro ou escuro). */
+object BitcoinsExtraColors {
+    val current: ExtraColors
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalExtraColors.current
+}
 
 /** Cartões de 16, campos de 12, item de menu de 10 e botões em pílula. */
 object BitcoinsShapes {
@@ -46,11 +134,14 @@ object BitcoinsShapes {
     val pill = RoundedCornerShape(percent = 50)
 }
 
-/** Cores de apoio fora do esquema Material: a venda usa o laranja do gráfico de cotações. */
+/**
+ * Cores de apoio do esquema claro, usadas pela web, que é só clara. Telas que seguem a aparência do
+ * sistema usam [BitcoinsExtraColors].
+ */
 object BitcoinsAccents {
-    val sell = Color(0xFFB4561F)
-    val sellContainer = Color(0xFFFBE4D5)
-    val onSellContainer = Color(0xFF6B2F0C)
+    val sell = LightExtraColors.sell
+    val sellContainer = LightExtraColors.sellContainer
+    val onSellContainer = LightExtraColors.onSellContainer
 }
 
 private val MaterialShapes =
@@ -64,12 +155,21 @@ private val MaterialShapes =
 /** Alvo de toque mínimo (plan.md: 44 ou mais). */
 val MinTouchTarget = 48.dp
 
+/**
+ * Tema da aplicação. [darkTheme] segue a aparência do sistema por padrão (iOS); a web chama com
+ * `false` e continua clara (specs/002-ios-app/research.md R-08).
+ */
 @Composable
-fun BitcoinsTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = BitcoinsColors,
-        typography = bitcoinsTypography(),
-        shapes = MaterialShapes,
-        content = content,
-    )
+fun BitcoinsTheme(
+    darkTheme: Boolean = isSystemInDarkTheme(),
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(LocalExtraColors provides if (darkTheme) DarkExtraColors else LightExtraColors) {
+        MaterialTheme(
+            colorScheme = if (darkTheme) BitcoinsDarkColors else BitcoinsLightColors,
+            typography = bitcoinsTypography(),
+            shapes = MaterialShapes,
+            content = content,
+        )
+    }
 }

@@ -1,11 +1,11 @@
 package com.bitcoins.frontend.data
 
-import com.bitcoins.shared.constants.ApiRoutes
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.ApiJson
 import com.bitcoins.shared.contracts.ErrorResponse
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.header
 import io.ktor.client.request.request
@@ -22,18 +22,33 @@ import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 
 /**
- * Cliente HTTP da API, na mesma origem (`/api/v1`, atrás do NGINX). Usa o `Json` de `/shared`,
- * envia o token da sessão e converte toda falha em [ApiResult].
+ * Cliente HTTP da API. Toda requisição vai para [baseUrl] seguido do caminho da rota: na web é a
+ * mesma origem (`/api/v1`, atrás do NGINX); no iOS é o endereço absoluto lido do `Info.plist`.
+ * Usa o `Json` de `/shared`, envia o token da sessão e converte toda falha em [ApiResult].
  *
  * A sessão expirada é decidida pelo `code` da resposta (`UNAUTHENTICATED`), nunca pelo status:
  * `INVALID_CREDENTIALS` também é 401 e é erro da tela de login.
+ *
+ * Sem resposta, [networkAvailable] decide a causa de [ApiResult.NetworkFailure]: `false` é
+ * [NetworkFailureCause.OFFLINE], `true` é [NetworkFailureCause.PLATFORM_UNAVAILABLE]
+ * (specs/002-ios-app/research.md R-09). O tempo máximo de espera por resposta é de 15 s.
  */
 class ApiClient(
     engine: HttpClientEngine,
+    private val baseUrl: String,
+    private val networkAvailable: () -> Boolean,
     private val tokenProvider: () -> String?,
     private val onSessionExpired: () -> Unit,
 ) {
-    private val http = HttpClient(engine) { expectSuccess = false }
+    private val http =
+        HttpClient(engine) {
+            expectSuccess = false
+            // O motor Darwin não suporta connectTimeoutMillis (research.md R-09).
+            install(HttpTimeout) {
+                requestTimeoutMillis = TIMEOUT_MILLIS
+                socketTimeoutMillis = TIMEOUT_MILLIS
+            }
+        }
 
     suspend fun <T> get(
         path: String,
@@ -61,7 +76,7 @@ class ApiClient(
         }
 
     private fun HttpRequestBuilder.route(path: String) {
-        url(ApiRoutes.BASE + path)
+        url(baseUrl + path)
         tokenProvider()?.let { header(HttpHeaders.Authorization, "Bearer $it") }
     }
 
@@ -85,7 +100,9 @@ class ApiClient(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
-                return ApiResult.NetworkFailure
+                val cause =
+                    if (networkAvailable()) NetworkFailureCause.PLATFORM_UNAVAILABLE else NetworkFailureCause.OFFLINE
+                return ApiResult.NetworkFailure(cause)
             }
         return read(received, responseSerializer)
     }
@@ -107,4 +124,8 @@ class ApiClient(
         } catch (_: IllegalArgumentException) {
             ApiResult.UnexpectedResponse(received.status)
         }
+
+    private companion object {
+        const val TIMEOUT_MILLIS = 15_000L
+    }
 }

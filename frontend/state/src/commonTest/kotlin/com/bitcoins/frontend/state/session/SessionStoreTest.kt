@@ -73,7 +73,7 @@ class SessionStoreTest {
 
         val restored = store()
 
-        assertEquals(SessionState.Expired, restored.state.value)
+        assertEquals(SessionState.Expired(), restored.state.value)
         assertNull(restored.currentToken())
         assertEquals(emptyMap(), storage.values)
     }
@@ -85,9 +85,66 @@ class SessionStoreTest {
 
         store.expire()
 
-        assertEquals(SessionState.Expired, store.state.value)
+        assertEquals(SessionState.Expired(), store.state.value)
         assertNull(store.currentToken())
         assertEquals(emptyMap(), storage.values)
+    }
+
+    @Test
+    fun expireWithANoticeKeepsTheNotice() {
+        val store = store()
+        store.start("jwt", expiresAt, "Ana", "ana@exemplo.com")
+
+        store.expire(notice = "x")
+
+        assertEquals(SessionState.Expired(notice = "x"), store.state.value)
+    }
+
+    @Test
+    fun expireWithoutANoticeHasNoNotice() {
+        val store = store()
+        store.start("jwt", expiresAt, "Ana", "ana@exemplo.com")
+
+        store.expire()
+
+        assertEquals(SessionState.Expired(notice = null), store.state.value)
+    }
+
+    @Test
+    fun aNoticeOverwritesAPreviousExpirationWithoutNotice() {
+        // A API recusa com UNAUTHENTICATED (sem motivo) e logo depois a tela de operação informa o
+        // pedido em voo (specs/002-ios-app/data-model.md §1.1 `SessionState.Expired.notice`).
+        val store = store()
+        store.start("jwt", expiresAt, "Ana", "ana@exemplo.com")
+
+        store.expire()
+        store.expire(notice = "x")
+
+        assertEquals(SessionState.Expired(notice = "x"), store.state.value)
+    }
+
+    @Test
+    fun anExpirationWithoutNoticeDoesNotEraseAPreviousNotice() {
+        val store = store()
+        store.start("jwt", expiresAt, "Ana", "ana@exemplo.com")
+
+        store.expire(notice = "x")
+        store.expire()
+
+        assertEquals(SessionState.Expired(notice = "x"), store.state.value)
+    }
+
+    @Test
+    fun checkExpiryExpiresOnlyPastExpiresAt() {
+        val store = store()
+        store.start("jwt", expiresAt, "Ana", "ana@exemplo.com")
+
+        store.checkExpiry()
+        assertIs<SessionState.Active>(store.state.value)
+
+        now = expiresAt
+        store.checkExpiry()
+        assertEquals(SessionState.Expired(), store.state.value)
     }
 
     @Test

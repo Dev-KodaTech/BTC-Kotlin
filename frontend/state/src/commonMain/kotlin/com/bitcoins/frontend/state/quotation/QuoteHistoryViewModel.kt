@@ -116,7 +116,7 @@ class QuoteHistoryViewModel(
                 copy(loading = false, error = UiMessages.queryFailure(result.error))
             }
 
-            ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+            is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
                 copy(loading = false, error = UiMessages.transportFailure(result))
             }
         }

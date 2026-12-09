@@ -1,6 +1,7 @@
 package com.bitcoins.frontend.state.trading
 
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.FakeAccountApi
@@ -245,7 +246,10 @@ class SaleViewModelTest {
     @Test
     fun withoutAResponseTheCustomerCanRetrySafely() =
         runTest {
-            listOf(ApiResult.NetworkFailure, ApiResult.UnexpectedResponse(502)).forEach { failure ->
+            listOf(
+                ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
+                ApiResult.UnexpectedResponse(502),
+            ).forEach { failure ->
                 viewModel.onAmountChange("100")
                 trading.saleResult = failure
 
@@ -259,8 +263,8 @@ class SaleViewModelTest {
     @Test
     fun failureToLoadBalanceOrQuoteIsShown() =
         runTest {
-            accounts.balanceResult = ApiResult.NetworkFailure
-            quotes.result = ApiResult.NetworkFailure
+            accounts.balanceResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+            quotes.result = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
 
             viewModel.refresh()
 
@@ -286,7 +290,7 @@ class SaleViewModelTest {
     fun thePendingKeySurvivesLeavingTheScreenOrReloadingThePage() =
         runTest {
             viewModel.onAmountChange("100")
-            trading.saleResult = ApiResult.NetworkFailure
+            trading.saleResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
 
             // Nova tela (voltar ao início, recarregar a página): outro ViewModel, o mesmo armazenamento da sessão.
@@ -311,7 +315,7 @@ class SaleViewModelTest {
             // e vende R$ 100,00 com chave própria. Ao entrar de novo, Ana repete o pedido com a chave
             // original, e a operação não é feita duas vezes (FR-055).
             viewModel.onAmountChange("100")
-            trading.saleResult = ApiResult.NetworkFailure
+            trading.saleResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
 
             customer = "bruno@exemplo.com"
@@ -333,7 +337,7 @@ class SaleViewModelTest {
         runTest {
             val inconclusive =
                 listOf(
-                    ApiResult.NetworkFailure,
+                    ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
                     ApiResult.UnexpectedResponse(502),
                     apiError(ErrorCode.OPERATION_IN_PROGRESS),
                     apiError(ErrorCode.SERVICE_UNAVAILABLE),
@@ -361,7 +365,7 @@ class SaleViewModelTest {
             viewModel.submit()
             viewModel.submit()
 
-            trading.saleResult = ApiResult.NetworkFailure
+            trading.saleResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
             viewModel.onAmountChange("150")
             viewModel.submit()
@@ -375,7 +379,7 @@ class SaleViewModelTest {
     fun anotherAmountDoesNotOverwriteThePendingKey() =
         runTest {
             viewModel.onAmountChange("100")
-            trading.saleResult = ApiResult.NetworkFailure
+            trading.saleResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
 
             viewModel.onAmountChange("200")

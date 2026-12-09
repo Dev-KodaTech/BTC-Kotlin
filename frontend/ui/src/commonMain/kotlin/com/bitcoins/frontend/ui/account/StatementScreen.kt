@@ -19,13 +19,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.bitcoins.frontend.core.components.BitcoinsCard
 import com.bitcoins.frontend.core.components.ErrorNotice
+import com.bitcoins.frontend.core.components.LabeledValue
 import com.bitcoins.frontend.core.components.LoadingState
 import com.bitcoins.frontend.core.theme.BitcoinsAccents
 import com.bitcoins.frontend.core.theme.tabular
 import com.bitcoins.frontend.state.account.StatementItem
 import com.bitcoins.frontend.state.account.StatementUiState
 import com.bitcoins.frontend.state.account.StatementViewModel
-import com.bitcoins.frontend.ui.LabeledValue
 import com.bitcoins.frontend.ui.PageLayout
 import com.bitcoins.frontend.ui.PillBadge
 import com.bitcoins.frontend.ui.ValueRow

@@ -187,7 +187,7 @@ class StatementViewModel(
                 copy(loading = false).withApiError(result.error)
             }
 
-            ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+            is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
                 copy(loading = false, error = UiMessages.transportFailure(result))
             }
         }

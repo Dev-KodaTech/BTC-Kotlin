@@ -14,11 +14,17 @@ sealed interface SessionState {
         val customerEmail: String,
     ) : SessionState
 
-    /** A sessão terminou por expiração; o login mostra a mensagem de sessão expirada. */
-    data object Expired : SessionState
+    /**
+     * A sessão terminou por expiração; o login mostra a mensagem de sessão expirada e, se houver, o
+     * motivo adicional em [notice] (por exemplo, operação em voo; specs/002-ios-app/data-model.md
+     * §1.1 `SessionState.Expired.notice`).
+     */
+    data class Expired(
+        val notice: String? = null,
+    ) : SessionState
 }
 
-/** Armazenamento chave-valor da sessão; no navegador, o `sessionStorage`. */
+/** Armazenamento chave-valor da sessão; no navegador, o `sessionStorage`; no iOS, [InMemorySessionStorage]. */
 interface SessionStorage {
     fun read(key: String): String?
 

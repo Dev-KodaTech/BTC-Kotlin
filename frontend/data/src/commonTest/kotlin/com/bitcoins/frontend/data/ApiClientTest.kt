@@ -9,6 +9,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
+import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.client.request.HttpRequestData
 import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
@@ -27,6 +28,7 @@ class ApiClientTest {
     private val jsonHeaders = headersOf(HttpHeaders.ContentType, "application/json")
     private var sessionExpiredSignals = 0
     private var token: String? = "token-valido"
+    private var networkAvailable = true
     private val requests = mutableListOf<HttpRequestData>()
 
     private fun client(handler: suspend MockRequestHandleScope.(HttpRequestData) -> HttpResponseData): ApiClient =
@@ -36,6 +38,8 @@ class ApiClientTest {
                     requests += request
                     handler(request)
                 },
+            baseUrl = BASE_URL,
+            networkAvailable = { networkAvailable },
             tokenProvider = { token },
             onSessionExpired = { sessionExpiredSignals++ },
         )
@@ -51,7 +55,17 @@ class ApiClientTest {
         }
 
     @Test
-    fun requestUsesTheRelativeBaseTheBearerTokenAndJsonBody() =
+    fun requestUrlIsTheBaseUrlFollowedByThePath() =
+        runTest {
+            val api = client { respond("""{"amount":"10.00"}""", HttpStatusCode.OK, jsonHeaders) }
+
+            api.get("/account/balance", AmountRequest.serializer())
+
+            assertEquals("$BASE_URL/account/balance", requests.single().url.toString())
+        }
+
+    @Test
+    fun requestUsesTheBaseTheBearerTokenAndJsonBody() =
         runTest {
             val api = client { respond("""{"amount":"10.00"}""", HttpStatusCode.Created, jsonHeaders) }
 
@@ -110,11 +124,49 @@ class ApiClientTest {
         }
 
     @Test
-    fun networkFailureBecomesAResult() =
+    fun engineFailureWithoutNetworkIsOffline() =
+        runTest {
+            networkAvailable = false
+            val api = client { throw IllegalStateException("sem conexão") }
+
+            assertEquals(
+                ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE),
+                api.get("/account/balance", AmountRequest.serializer()),
+            )
+        }
+
+    @Test
+    fun engineFailureWithNetworkIsPlatformUnavailable() =
         runTest {
             val api = client { throw IllegalStateException("conexão recusada") }
 
-            assertEquals(ApiResult.NetworkFailure, api.get("/account/balance", AmountRequest.serializer()))
+            assertEquals(
+                ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
+                api.get("/account/balance", AmountRequest.serializer()),
+            )
+        }
+
+    @Test
+    fun timeoutWithNetworkIsPlatformUnavailable() =
+        runTest {
+            val api = client { request -> throw HttpRequestTimeoutException(request.url.toString(), TIMEOUT_MILLIS) }
+
+            assertEquals(
+                ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
+                api.get("/account/balance", AmountRequest.serializer()),
+            )
+        }
+
+    @Test
+    fun timeoutWithoutNetworkIsOffline() =
+        runTest {
+            networkAvailable = false
+            val api = client { request -> throw HttpRequestTimeoutException(request.url.toString(), TIMEOUT_MILLIS) }
+
+            assertEquals(
+                ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE),
+                api.get("/account/balance", AmountRequest.serializer()),
+            )
         }
 
     @Test
@@ -123,7 +175,10 @@ class ApiClientTest {
             val interrupted = ByteChannel().apply { cancel(IllegalStateException("conexão caiu no meio do corpo")) }
             val api = client { respond(interrupted, HttpStatusCode.OK, jsonHeaders) }
 
-            assertEquals(ApiResult.NetworkFailure, api.get("/account/balance", AmountRequest.serializer()))
+            assertEquals(
+                ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
+                api.get("/account/balance", AmountRequest.serializer()),
+            )
         }
 
     @Test
@@ -166,4 +221,9 @@ class ApiClientTest {
 
     private fun errorBody(code: ErrorCode): String =
         ApiJson.encodeToString(ErrorResponse.serializer(), ErrorResponse(code, code.message, emptyList(), "req-1"))
+
+    private companion object {
+        const val BASE_URL = "http://localhost:8080/api/v1"
+        const val TIMEOUT_MILLIS = 15_000L
+    }
 }

@@ -6,10 +6,12 @@ import com.bitcoins.frontend.data.AccountApi
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.FieldErrors
+import com.bitcoins.frontend.state.OperationOutcome
 import com.bitcoins.frontend.state.ScreenInput
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.frontend.state.isInconclusive
+import com.bitcoins.frontend.state.operationOutcome
 import com.bitcoins.frontend.state.session.PendingOperation
 import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.shared.constants.ErrorCode
@@ -42,6 +44,8 @@ data class DepositUiState(
     val error: String? = null,
     val submitting: Boolean = false,
     val confirmation: DepositConfirmation? = null,
+    /** Resultado do último envio; `null` antes de enviar, durante o envio e depois de editar o valor. */
+    val outcome: OperationOutcome? = null,
 )
 
 /**
@@ -77,7 +81,7 @@ class DepositViewModel(
                         current.copy(loadError = UiMessages.queryFailure(result.error))
                     }
 
-                    ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+                    is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
                         current.copy(loadError = UiMessages.transportFailure(result))
                     }
                 }
@@ -86,7 +90,9 @@ class DepositViewModel(
     }
 
     fun onAmountChange(value: String) {
-        mutableState.update { it.copy(amount = value, amountError = null, error = null, confirmation = null) }
+        mutableState.update {
+            it.copy(amount = value, amountError = null, error = null, confirmation = null, outcome = null)
+        }
     }
 
     fun submit() {
@@ -103,7 +109,7 @@ class DepositViewModel(
                     return
                 }
             }
-        mutableState.value = current.copy(submitting = true, error = null, confirmation = null)
+        mutableState.value = current.copy(submitting = true, error = null, confirmation = null, outcome = null)
         val key = pending.keyFor(PendingOperation.DEPOSIT, amount)
         viewModelScope.launch {
             val result = api.deposit(AmountRequest(amount), key.value)
@@ -113,7 +119,7 @@ class DepositViewModel(
     }
 
     private fun DepositUiState.afterResponse(result: ApiResult<DepositResponse>): DepositUiState {
-        val done = copy(submitting = false)
+        val done = copy(submitting = false, outcome = result.operationOutcome())
         return when (result) {
             is ApiResult.Success -> {
                 val confirmation = result.value.toConfirmation()
@@ -125,7 +131,7 @@ class DepositViewModel(
             }
 
             // Sem resposta, o depósito pode ter sido gravado: a repetição usa a mesma chave.
-            ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+            is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
                 done.copy(error = UNCONFIRMED)
             }
         }
@@ -178,7 +184,7 @@ class DepositViewModel(
     companion object {
         const val UNCONFIRMED =
             "Não foi possível confirmar o depósito. Tente de novo: se ele já tiver sido registrado, não " +
-                "será feito outra vez."
+                "será feito outra vez. " + UiMessages.CHECK_STATEMENT_BEFORE_RETRYING
 
         private const val AMOUNT = "amount"
     }

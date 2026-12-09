@@ -14,6 +14,9 @@ kotlin {
             api(libs.compose.material3)
             api(libs.compose.components.resources)
         }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
     }
 }
 
@@ -22,10 +25,9 @@ compose.resources {
     packageOfResClass = "com.bitcoins.frontend.core.resources"
 }
 
-// O plano não prevê testes de UI Compose neste módulo (os testes do frontend são de ViewModel, em
-// `state`). O teste Wasm de um módulo Compose exige um binário executável para carregar o Skiko
-// (CMP-4906); se testes de UI forem acrescentados aqui, declarar `binaries.executable()` e
-// remover este bloco.
+// Os testes de `core` (ContrastTest, SpokenValuesTest) rodam em `iosSimulatorArm64Test` (CI ou Mac
+// Apple Silicon; specs/002-ios-app/plan.md, Estratégia de testes). O teste Wasm continua
+// desabilitado: num módulo Compose ele exige um binário executável para carregar o Skiko (CMP-4906).
 tasks
     .matching { it.name.startsWith("checkComposeUiTestConfiguration") || it.name == "wasmJsNodeTest" }
     .configureEach { enabled = false }

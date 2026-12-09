@@ -1,6 +1,7 @@
 package com.bitcoins.frontend.state.home
 
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.FakeAccountApi
 import com.bitcoins.frontend.state.identity.apiError
@@ -97,7 +98,7 @@ class HomeViewModelTest {
     @Test
     fun transportFailureShowsTheTransportMessage() =
         runTest {
-            api.balanceResult = ApiResult.NetworkFailure
+            api.balanceResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
 
             viewModel.refresh()
 
@@ -108,7 +109,7 @@ class HomeViewModelTest {
     @Test
     fun aSuccessfulRefreshClearsThePreviousError() =
         runTest {
-            api.balanceResult = ApiResult.NetworkFailure
+            api.balanceResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.refresh()
             api.balanceResult = ApiResult.Success(BalanceResponse("0.00"))
 

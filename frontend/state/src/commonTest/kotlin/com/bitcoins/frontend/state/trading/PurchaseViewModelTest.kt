@@ -1,7 +1,9 @@
 package com.bitcoins.frontend.state.trading
 
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.BrInput
+import com.bitcoins.frontend.state.OperationOutcome
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.FakeAccountApi
 import com.bitcoins.frontend.state.home.FakeQuotationApi
@@ -215,7 +217,10 @@ class PurchaseViewModelTest {
     @Test
     fun withoutAResponseTheCustomerCanRetrySafely() =
         runTest {
-            listOf(ApiResult.NetworkFailure, ApiResult.UnexpectedResponse(502)).forEach { failure ->
+            listOf(
+                ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
+                ApiResult.UnexpectedResponse(502),
+            ).forEach { failure ->
                 viewModel.onAmountChange("100")
                 trading.purchaseResult = failure
 
@@ -229,8 +234,8 @@ class PurchaseViewModelTest {
     @Test
     fun failureToLoadBalanceOrQuoteIsShown() =
         runTest {
-            accounts.balanceResult = ApiResult.NetworkFailure
-            quotes.result = ApiResult.NetworkFailure
+            accounts.balanceResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+            quotes.result = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
 
             viewModel.refresh()
 
@@ -256,7 +261,7 @@ class PurchaseViewModelTest {
     fun thePendingKeySurvivesLeavingTheScreenOrReloadingThePage() =
         runTest {
             viewModel.onAmountChange("100")
-            trading.purchaseResult = ApiResult.NetworkFailure
+            trading.purchaseResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
 
             // Nova tela (voltar ao início, recarregar a página): outro ViewModel, o mesmo armazenamento da sessão.
@@ -281,7 +286,7 @@ class PurchaseViewModelTest {
             // e compra R$ 100,00 com chave própria. Ao entrar de novo, Ana repete o pedido com a chave
             // original, e a operação não é feita duas vezes (FR-055).
             viewModel.onAmountChange("100")
-            trading.purchaseResult = ApiResult.NetworkFailure
+            trading.purchaseResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
 
             customer = "bruno@exemplo.com"
@@ -303,7 +308,7 @@ class PurchaseViewModelTest {
         runTest {
             val inconclusive =
                 listOf(
-                    ApiResult.NetworkFailure,
+                    ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
                     ApiResult.UnexpectedResponse(502),
                     apiError(ErrorCode.OPERATION_IN_PROGRESS),
                     apiError(ErrorCode.SERVICE_UNAVAILABLE),
@@ -331,7 +336,7 @@ class PurchaseViewModelTest {
             viewModel.submit()
             viewModel.submit()
 
-            trading.purchaseResult = ApiResult.NetworkFailure
+            trading.purchaseResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
             viewModel.onAmountChange("150")
             viewModel.submit()
@@ -345,7 +350,7 @@ class PurchaseViewModelTest {
     fun anotherAmountDoesNotOverwriteThePendingKey() =
         runTest {
             viewModel.onAmountChange("100")
-            trading.purchaseResult = ApiResult.NetworkFailure
+            trading.purchaseResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
 
             viewModel.onAmountChange("200")
@@ -392,4 +397,89 @@ class PurchaseViewModelTest {
             assertEquals(1, trading.purchaseRequests.size)
             assertEquals(false, viewModel.state.value.submitting)
         }
+
+    // Resultado do envio para a tela de operação (specs/002-ios-app/data-model.md §5; FR-025, FR-026)
+
+    @Test
+    fun anInconclusiveAnswerLeavesThePurchaseUnconfirmedAndTheRetrySendsTheSameKeyAndAmount() =
+        runTest {
+            inconclusiveResults().forEach { failure ->
+                trading.purchaseKeys.clear()
+                trading.purchaseRequests.clear()
+                viewModel.onAmountChange("1.000,00")
+                trading.purchaseResult = failure
+                viewModel.submit()
+
+                assertEquals(OperationOutcome.UNCONFIRMED, viewModel.state.value.outcome, "$failure")
+                assertEquals("1.000,00", viewModel.state.value.amount, "$failure")
+
+                viewModel.submit()
+
+                assertEquals(OperationOutcome.UNCONFIRMED, viewModel.state.value.outcome, "$failure")
+                assertEquals(listOf(AmountRequest("1000.00"), AmountRequest("1000.00")), trading.purchaseRequests)
+                assertEquals(trading.purchaseKeys[0], trading.purchaseKeys[1], "$failure")
+
+                trading.purchaseResult = ApiResult.Success(FakeTradingApi.purchase)
+                viewModel.submit()
+                assertEquals(OperationOutcome.CONFIRMED, viewModel.state.value.outcome, "$failure")
+            }
+        }
+
+    @Test
+    fun afterAConclusiveAnswerTheSameAmountIsANewIntentWithANewKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+            assertEquals(OperationOutcome.CONFIRMED, viewModel.state.value.outcome)
+
+            viewModel.onAmountChange("100")
+            trading.purchaseResult = apiError(ErrorCode.IDEMPOTENCY_KEY_REUSED)
+            viewModel.submit()
+            assertEquals(OperationOutcome.REFUSED, viewModel.state.value.outcome)
+
+            viewModel.onAmountChange("100")
+            trading.purchaseResult = ApiResult.Success(FakeTradingApi.purchase)
+            viewModel.submit()
+
+            assertEquals(listOf("chave-0", "chave-1", "chave-2"), trading.purchaseKeys)
+        }
+
+    @Test
+    fun anExpiredSessionDuringTheSubmissionIsReportedAsSuch() =
+        runTest {
+            viewModel.onAmountChange("100")
+            trading.purchaseResult = apiError(ErrorCode.UNAUTHENTICATED)
+
+            viewModel.submit()
+
+            assertEquals(OperationOutcome.SESSION_EXPIRED, viewModel.state.value.outcome)
+            assertEquals("100", viewModel.state.value.amount)
+        }
+
+    @Test
+    fun typingOrSubmittingAgainClearsThePreviousOutcome() =
+        runTest {
+            viewModel.onAmountChange("100")
+            trading.purchaseResult = apiError(ErrorCode.SERVICE_UNAVAILABLE)
+            viewModel.submit()
+
+            viewModel.onAmountChange("150")
+            assertNull(viewModel.state.value.outcome)
+
+            val gate = CompletableDeferred<Unit>()
+            trading.gate = gate
+            viewModel.submit()
+            assertNull(viewModel.state.value.outcome)
+            gate.complete(Unit)
+        }
+
+    private fun inconclusiveResults() =
+        listOf(
+            ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
+            ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE),
+            ApiResult.UnexpectedResponse(502),
+            apiError(ErrorCode.OPERATION_IN_PROGRESS),
+            apiError(ErrorCode.SERVICE_UNAVAILABLE),
+            apiError(ErrorCode.INTERNAL_ERROR),
+        )
 }

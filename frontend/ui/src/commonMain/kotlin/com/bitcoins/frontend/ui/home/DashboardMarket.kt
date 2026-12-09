@@ -14,12 +14,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.bitcoins.frontend.core.components.BitcoinsCard
 import com.bitcoins.frontend.core.components.LoadingState
+import com.bitcoins.frontend.core.components.QuoteDotChart
 import com.bitcoins.frontend.core.theme.tabular
 import com.bitcoins.frontend.state.home.HomeUiState
 import com.bitcoins.frontend.state.home.QuoteUiState
 import com.bitcoins.frontend.state.home.VolumeUiState
 import com.bitcoins.frontend.state.quotation.QuoteHistoryUiState
-import com.bitcoins.frontend.ui.quotation.QuoteDotChart
+import com.bitcoins.frontend.ui.quotation.CHART_DESCRIPTION
+import com.bitcoins.frontend.ui.quotation.toDotChartData
 
 /** Título de cartão com uma ação à direita ("Ver todos", "Ver extrato"). */
 @Composable
@@ -66,7 +68,12 @@ internal fun QuoteHistoryCard(
         when {
             history.items.isNotEmpty() -> {
                 history.countDescription?.let { CardMessage(it) }
-                QuoteDotChart(history.chart, Modifier.padding(top = 8.dp), height = CHART_HEIGHT.dp)
+                QuoteDotChart(
+                    data = history.chart.toDotChartData(),
+                    contentDescription = CHART_DESCRIPTION,
+                    modifier = Modifier.padding(top = 8.dp),
+                    height = CHART_HEIGHT.dp,
+                )
             }
 
             history.empty -> {

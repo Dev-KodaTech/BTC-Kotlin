@@ -297,10 +297,20 @@ fun StaleQuoteNotice(
     )
 }
 
-/** Estado de carregamento centralizado. */
+/**
+ * Estado de carregamento centralizado, anunciado pelo leitor de tela (`liveRegion`;
+ * specs/002-ios-app/research.md R-06).
+ */
 @Composable
 fun LoadingState(modifier: Modifier = Modifier) {
-    Box(modifier = modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+    Box(
+        modifier =
+            modifier.fillMaxWidth().padding(24.dp).semantics {
+                liveRegion = LiveRegionMode.Polite
+                contentDescription = "Carregando"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
         CircularProgressIndicator()
     }
 }

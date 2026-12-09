@@ -52,6 +52,42 @@ jobs:
       - name: Build
         run: ./gradlew assemble
 
+  # Alvos iOS: testes nativos e framework só rodam em macOS Apple Silicon (specs/002-ios-app/research.md R-01, R-12).
+  ios:
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Xcode 26.3
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Lint (ktlint + detekt)
+        run: ./gradlew ktlintCheck detekt
+
+      - name: Testes no simulador (frontend)
+        run: ./gradlew :core:iosSimulatorArm64Test :data:iosSimulatorArm64Test :state:iosSimulatorArm64Test :ios-ui:iosSimulatorArm64Test --device "iPhone 17"
+
+      - name: Testes no simulador (shared)
+        run: (cd ../shared && ./gradlew iosSimulatorArm64Test)
+
+      - name: Framework do aplicativo (simulador)
+        run: ./gradlew :ios-app:linkDebugFrameworkIosSimulatorArm64
+
+      # Projeto Xcode inteiro, sem assinatura (specs/002-ios-app/research.md R-12, R-16); a fase
+      # "Compile Kotlin Framework" do projeto chama o Gradle com o JAVA_HOME do setup-java.
+      - name: Aplicativo iOS (xcodebuild, simulador)
+        run: xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+
   # Na main, publica a imagem no GitHub Container Registry; /shared entra como contexto nomeado.
   image:
     needs: build

@@ -23,4 +23,4 @@ rootProject.name = "frontend"
 // /shared é consumido pela coordenada com.bitcoins:shared, substituída pelo build incluído (research.md R-10).
 includeBuild("../shared")
 
-include("core", "data", "state", "ui", "app")
+include("core", "data", "state", "ui", "app", "ios-ui", "ios-app")

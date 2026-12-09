@@ -1,6 +1,7 @@
 package com.bitcoins.frontend.state.trading
 
 import com.bitcoins.frontend.data.ApiResult
+import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.identity.apiError
 import com.bitcoins.shared.constants.ErrorCode
@@ -197,7 +198,7 @@ class PositionViewModelTest {
             viewModel.refresh()
             val loaded = viewModel.state.value.investments
 
-            trading.positionResult = ApiResult.NetworkFailure
+            trading.positionResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.refresh()
 
             val state = viewModel.state.value
@@ -208,7 +209,7 @@ class PositionViewModelTest {
     @Test
     fun successfulRefreshClearsAPreviousError() =
         runTest {
-            trading.positionResult = ApiResult.NetworkFailure
+            trading.positionResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.refresh()
 
             trading.positionResult = ApiResult.Success(FakeTradingApi.position)

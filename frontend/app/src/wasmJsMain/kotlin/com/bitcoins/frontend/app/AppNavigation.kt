@@ -106,7 +106,7 @@ fun App(dependencies: AppDependencies) {
     val bold by preloadFont(Res.font.roboto_bold)
     if (regular == null || medium == null || bold == null) return
 
-    BitcoinsTheme {
+    BitcoinsTheme(darkTheme = false) {
         AppNavigation(dependencies)
     }
 }
