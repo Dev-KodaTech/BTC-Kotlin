@@ -1,4 +1,5 @@
 import dev.detekt.gradle.extensions.DetektExtension
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
@@ -85,6 +86,16 @@ subprojects {
         // Simulador dos testes nativos, sobrescrevível com -PiosSimulatorDevice (research.md R-07).
         tasks.withType<KotlinNativeSimulatorTest>().configureEach {
             device.set(providers.gradleProperty("iosSimulatorDevice").orElse("iPhone 17"))
+        }
+    }
+
+    // No CI só o log fica visível: a falha sai com mensagem e pilha completas (no Compose UI Test,
+    // a mensagem traz a árvore de semântica da tela).
+    tasks.withType<AbstractTestTask>().configureEach {
+        testLogging {
+            events("failed")
+            exceptionFormat = TestExceptionFormat.FULL
+            showStandardStreams = false
         }
     }
 }
