@@ -8,7 +8,9 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,11 +32,13 @@ import kotlin.test.fail
  * Fluxo de valor do SC-001 em nível de tela (research.md R-07), primeira parte (US1 e US2): cadastro
  * com login automático, Início com saldo, cotação e volume, depósito e compra pela folha de
  * confirmação, nos formatos da 001. A compra sem resposta é repetida com a mesma chave (FR-025).
+ * Segunda parte (US3): posição com variação de sinal e ícone, detalhe do investimento e venda com
+ * reinvestimento da sobra; a posição volta atualizada.
  */
 @OptIn(ExperimentalTestApi::class)
 class Sc001FlowTest {
     @Test
-    fun registerDepositAndPurchaseOnTheDevice() =
+    fun registerDepositPurchaseAndSellOnTheDevice() =
         runComposeUiTest {
             val backend = FakeBackend()
             setContent { TestHost { BitcoinsApp(backend.dependencies) } }
@@ -64,6 +68,29 @@ class Sc001FlowTest {
             assertEquals(2, backend.trading.purchaseKeys.size)
             assertEquals(backend.trading.purchaseKeys[0], backend.trading.purchaseKeys[1])
             assertEquals(1, backend.account.depositKeys.size)
+
+            // Segunda parte (US3): aba Posição → detalhe do investimento → Vender 100 → Confirmar.
+            onNodeWithText("Posição").performClick()
+            waitForIdle()
+            onNodeWithText("Meus investimentos").assertIsDisplayed()
+            // Variação do investimento e do total: sinal no texto e ícone falado como "perda" (FR-015).
+            onAllNodesWithText("-0,08%").onFirst().assertIsDisplayed()
+            onAllNodesWithContentDescription("perda").onFirst().assertIsDisplayed()
+            onNode(hasText("Compra em") and hasClickAction()).performClick()
+            waitForIdle()
+            onNodeWithText("0,00189000 BTC").assertIsDisplayed()
+
+            operate("Vender", "100")
+            onNodeWithText("Venda realizada").assertIsDisplayed()
+            onNodeWithText("0,00037893 BTC").assertIsDisplayed()
+            onNodeWithText("Reinvestimento da sobra").assertIsDisplayed()
+            assertEquals(listOf(AmountRequest("100")), backend.trading.saleRequests)
+            assertEquals("600.00", backend.ledger.balance())
+
+            onNodeWithText("Ver posição").performClick()
+            waitForIdle()
+            onNodeWithText("Meus investimentos").assertIsDisplayed()
+            onAllNodesWithText("R$ 399,07").onFirst().assertIsDisplayed()
         }
 
     private fun ComposeUiTest.register() {

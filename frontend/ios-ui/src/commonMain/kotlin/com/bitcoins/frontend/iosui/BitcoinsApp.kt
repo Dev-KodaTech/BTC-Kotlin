@@ -4,11 +4,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraphBuilder
@@ -26,14 +28,21 @@ import com.bitcoins.frontend.iosui.home.HomeScreen
 import com.bitcoins.frontend.iosui.identity.LoginScreen
 import com.bitcoins.frontend.iosui.identity.RegisterScreen
 import com.bitcoins.frontend.iosui.shell.TabsShell
+import com.bitcoins.frontend.iosui.trading.InvestmentDetail
+import com.bitcoins.frontend.iosui.trading.PositionActions
+import com.bitcoins.frontend.iosui.trading.PositionScreen
 import com.bitcoins.frontend.iosui.trading.PurchaseScreen
+import com.bitcoins.frontend.iosui.trading.SaleScreen
+import com.bitcoins.frontend.state.OperationOutcome
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.DepositViewModel
 import com.bitcoins.frontend.state.home.HomeViewModel
 import com.bitcoins.frontend.state.identity.LoginViewModel
 import com.bitcoins.frontend.state.identity.RegisterViewModel
 import com.bitcoins.frontend.state.session.SessionState
+import com.bitcoins.frontend.state.trading.PositionViewModel
 import com.bitcoins.frontend.state.trading.PurchaseViewModel
+import com.bitcoins.frontend.state.trading.SaleViewModel
 
 /**
  * Aplicativo iOS: um único `NavHost`, sem `enterTransition`/`exitTransition`, para manter as
@@ -144,11 +153,78 @@ private fun NavGraphBuilder.customerArea(
             callbacks = operationCallbacks,
         )
     }
-    // Destinos das próximas histórias (US3, US4): registrados para nenhuma rota ficar sem destino.
-    composable<PositionTab> { LoadingState() }
+    positionArea(deps, navController, operationCallbacks)
+    // Destinos da próxima história (US4): registrados para nenhuma rota ficar sem destino.
     composable<StatementTab> { LoadingState() }
     composable<QuotesTab> { LoadingState() }
 }
+
+/**
+ * Aba Posição e os destinos empilhados nela: detalhe do investimento e venda (US3). Os três usam o
+ * mesmo [PositionViewModel], guardado na entrada da aba: o detalhe mostra o investimento já lido e a
+ * venda, o valor atual da posição; a venda confirmada atualiza a posição.
+ */
+private fun NavGraphBuilder.positionArea(
+    deps: IosUiDependencies,
+    navController: NavHostController,
+    operationCallbacks: OperationCallbacks,
+) {
+    composable<PositionTab> { entry ->
+        PositionScreen(
+            viewModel = positionViewModel(entry, deps),
+            refreshTriggers = deps.refreshTriggers,
+            actions =
+                PositionActions(
+                    onOpenInvestment = { navController.navigate(InvestmentDetail(it)) },
+                    onGoToSale = { navController.navigate(Sale) },
+                    // A compra pertence ao Início (FR-006a): seleciona a aba e empilha a compra nela.
+                    onGoToPurchase = {
+                        navController.openTab(Tab.HOME)
+                        navController.navigate(Purchase)
+                    },
+                ),
+        )
+    }
+    composable<InvestmentDetail> { entry ->
+        val id = entry.toRoute<InvestmentDetail>().id
+        val position by positionViewModel(navController.positionEntry(entry), deps).state.collectAsStateWithLifecycle()
+        InvestmentDetail(
+            investment = position.investments.firstOrNull { it.id == id },
+            valuation = position.valuation,
+            loaded = position.loaded,
+            onSell = { navController.navigate(Sale) },
+        )
+    }
+    composable<Sale> { entry ->
+        val positionViewModel = positionViewModel(navController.positionEntry(entry), deps)
+        val position by positionViewModel.state.collectAsStateWithLifecycle()
+        val saleViewModel =
+            viewModel { SaleViewModel(deps.tradingApi, deps.accountApi, deps.quotationApi, deps.pendingRequests) }
+        val sale by saleViewModel.state.collectAsStateWithLifecycle()
+        // Venda confirmada: a posição (e o detalhe por baixo) passa a refletir a venda.
+        LaunchedEffect(sale.outcome) { if (sale.outcome == OperationOutcome.CONFIRMED) positionViewModel.refresh() }
+        SaleScreen(
+            viewModel = saleViewModel,
+            positionValue = position.totals?.currentGrossValue,
+            connectivity = deps.connectivity,
+            refreshTriggers = deps.refreshTriggers,
+            callbacks = operationCallbacks,
+            onBackToPosition = { navController.popBackStack<PositionTab>(inclusive = false) },
+        )
+    }
+}
+
+/** O [PositionViewModel] guardado na entrada da aba Posição ([owner]). */
+@Composable
+private fun positionViewModel(
+    owner: NavBackStackEntry,
+    deps: IosUiDependencies,
+): PositionViewModel = viewModel(viewModelStoreOwner = owner) { PositionViewModel(deps.tradingApi) }
+
+/** Entrada da aba Posição abaixo de [entry], que está empilhado nela. */
+@Composable
+private fun NavHostController.positionEntry(entry: NavBackStackEntry): NavBackStackEntry =
+    remember(entry) { getBackStackEntry<PositionTab>() }
 
 /**
  * Navegação guiada pela sessão, como na web: ao entrar, vai ao Início; ao expirar, ao login com o

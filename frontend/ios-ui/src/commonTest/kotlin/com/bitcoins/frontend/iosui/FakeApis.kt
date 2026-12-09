@@ -22,13 +22,16 @@ import com.bitcoins.shared.contracts.BalanceResponse
 import com.bitcoins.shared.contracts.CustomerResponse
 import com.bitcoins.shared.contracts.DailyVolumeResponse
 import com.bitcoins.shared.contracts.DepositResponse
+import com.bitcoins.shared.contracts.InvestmentResponse
 import com.bitcoins.shared.contracts.LoginRequest
 import com.bitcoins.shared.contracts.LoginResponse
 import com.bitcoins.shared.contracts.PositionResponse
 import com.bitcoins.shared.contracts.PurchaseResponse
 import com.bitcoins.shared.contracts.QuoteHistoryResponse
 import com.bitcoins.shared.contracts.QuoteResponse
+import com.bitcoins.shared.contracts.RedemptionResponse
 import com.bitcoins.shared.contracts.RegisterCustomerRequest
+import com.bitcoins.shared.contracts.ReinvestmentResponse
 import com.bitcoins.shared.contracts.SaleResponse
 import com.bitcoins.shared.contracts.StatementResponse
 import kotlinx.coroutines.CompletableDeferred
@@ -155,7 +158,13 @@ class FakeTradingApi(
     val purchaseKeys = mutableListOf<String>()
     var hold: CompletableDeferred<Unit>? = null
     var nextFailure: ApiResult<PurchaseResponse>? = null
+    val saleRequests = mutableListOf<AmountRequest>()
+    val saleKeys = mutableListOf<String>()
+
+    /** Investimentos abertos, do mais antigo para o mais recente, como a posição da API. */
+    val investments = mutableListOf<InvestmentResponse>()
     private val executed = mutableMapOf<String, PurchaseResponse>()
+    private val executedSales = mutableMapOf<String, SaleResponse>()
 
     override suspend fun purchase(
         request: AmountRequest,
@@ -171,6 +180,16 @@ class FakeTradingApi(
         val response =
             executed.getOrPut(idempotencyKey) {
                 ledger.subtract(request.amount.orEmpty())
+                investments +=
+                    InvestmentResponse(
+                        id = "inv-$idempotencyKey",
+                        purchasedAt = OCCURRED_AT,
+                        investedAmount = request.amount.orEmpty(),
+                        purchasePrice = QUOTE.sellPrice,
+                        btcQuantity = PURCHASED_BTC,
+                        variationPercent = PURCHASE_VARIATION,
+                        currentGrossValue = PURCHASE_CURRENT_VALUE,
+                    )
                 PurchaseResponse(
                     operationId = "op-$idempotencyKey",
                     investmentId = "inv-$idempotencyKey",
@@ -187,10 +206,50 @@ class FakeTradingApi(
     override suspend fun sell(
         request: AmountRequest,
         idempotencyKey: String,
-    ): ApiResult<SaleResponse> = ApiResult.UnexpectedResponse(NOT_IMPLEMENTED)
+    ): ApiResult<SaleResponse> {
+        saleRequests += request
+        saleKeys += idempotencyKey
+        hold?.await()
+        // Venda fixa sobre o investimento mais antigo: resgata o valor pedido e reinveste a sobra.
+        val response =
+            executedSales.getOrPut(idempotencyKey) {
+                val source = investments.removeFirstOrNull() ?: return ApiResult.UnexpectedResponse(NO_POSITION)
+                ledger.add(request.amount.orEmpty())
+                val reinvestment =
+                    ReinvestmentResponse(
+                        investmentId = "inv-r-$idempotencyKey",
+                        sourceInvestmentId = source.id,
+                        btcQuantity = REINVESTED_BTC,
+                        investedAmount = REINVESTED_AMOUNT,
+                        purchasePrice = source.purchasePrice,
+                        purchasedAt = source.purchasedAt,
+                    )
+                investments.add(
+                    0,
+                    source.copy(
+                        id = reinvestment.investmentId,
+                        investedAmount = REINVESTED_AMOUNT,
+                        btcQuantity = REINVESTED_BTC,
+                        currentGrossValue = REINVESTED_CURRENT_VALUE,
+                    ),
+                )
+                SaleResponse(
+                    operationId = "op-$idempotencyKey",
+                    requestedAmount = request.amount.orEmpty(),
+                    redeemedAmount = request.amount.orEmpty(),
+                    btcQuantitySold = SOLD_BTC,
+                    price = QUOTE.buyPrice,
+                    balance = ledger.balance(),
+                    occurredAt = OCCURRED_AT,
+                    redemptions = listOf(RedemptionResponse(source.id, SOLD_BTC, request.amount.orEmpty())),
+                    reinvestment = reinvestment,
+                )
+            }
+        return ApiResult.Success(response)
+    }
 
     override suspend fun position(): ApiResult<PositionResponse> =
-        ApiResult.Success(PositionResponse(QUOTE, emptyList()))
+        ApiResult.Success(PositionResponse(QUOTE, investments.toList()))
 
     override suspend fun dailyVolume(): ApiResult<DailyVolumeResponse> =
         ApiResult.Success(DailyVolumeResponse(date = "2026-12-09", boughtBtc = "0.00300000", soldBtc = "0.00050000"))
@@ -261,6 +320,12 @@ const val CUSTOMER_EMAIL = "ana@exemplo.com"
 const val PURCHASED_BTC = "0.00189000"
 private const val FAR_FUTURE = "2099-12-31T23:59:59-03:00"
 private const val OCCURRED_AT = "2026-12-09T10:00:00-03:00"
-private const val NOT_IMPLEMENTED = 501
+private const val NO_POSITION = 422
+private const val PURCHASE_VARIATION = "-0.08"
+private const val PURCHASE_CURRENT_VALUE = "499.62"
+const val SOLD_BTC = "0.00037893"
+private const val REINVESTED_BTC = "0.00151107"
+const val REINVESTED_AMOUNT = "399.07"
+private const val REINVESTED_CURRENT_VALUE = "398.76"
 private val QUOTE =
     QuoteResponse(buyPrice = "263899.00", sellPrice = "264100.00", quotedAt = OCCURRED_AT, stale = false)
