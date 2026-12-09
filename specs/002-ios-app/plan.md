@@ -231,8 +231,9 @@ app (web) ──▶ ui ──▶ state, core          (inalterado; ui importa Qu
 
 - `state` define as portas `Connectivity` e `AppLifecycle`; `ios-app` as implementa. `ios-ui` só
   recebe os `StateFlow`/`Flow` das portas via parâmetros.
-- `ios-ui` não importa `platform.*`; `state`, `data` e `core` não têm código em `iosMain` além de
-  `DarwinApiClient.kt` em `data`.
+- `ios-ui` não importa `platform.*`, com uma exceção registrada em Complexity Tracking:
+  `NSLocale` em `account/PeriodPickerDialog.kt`, para fixar o calendário em pt-BR (T113); `state`,
+  `data` e `core` não têm código em `iosMain` além de `DarwinApiClient.kt` em `data`.
 - A composição é manual em `AppDependencies.kt`, espelhando `Main.kt` da web.
 
 ## Arquitetura do aplicativo
@@ -343,6 +344,7 @@ Itens além do mínimo, com a necessidade concreta (Constitution V).
 | Job de CI em runner macOS (R-12) | Única forma de rodar `iosSimulatorArm64Test` e os testes de UI do simulador: o Mac de desenvolvimento é Intel e o Compose 1.13.0 não publica `iosX64`. | Verificação só local é impossível neste hardware; sem o job, os testes iOS nunca rodariam. |
 | Módulos `ios-ui` e `ios-app` separados | `ios-ui` é testável no simulador sem UIKit nem Network.framework; `ios-app` isola a composição e o interop (Constitution I). | Um módulo só misturaria telas e interop, e os testes de UI arrastariam `platform.*`. |
 | detekt em versão alpha | Herdado do `frontend` (ADR 0006); os módulos novos usam a mesma configuração. | Idem ADR 0006. |
+| Exceção à fronteira de `ios-ui`: `import platform.Foundation.NSLocale` em `account/PeriodPickerDialog.kt` (T113) | FR-004: o calendário do seletor de período precisa ficar em pt-BR mesmo com o aparelho em outro idioma (CMP-7870). O `DatePickerState` só aceita `CalendarLocale`, que no iOS é `NSLocale`, e o Compose não tem API pública que o produza a partir de uma tag de idioma (`Locale.platformLocale` é `internal`). É a única importação de `platform.*` em `ios-ui`: uma linha, um tipo de valor do Foundation, sem UIKit nem Network.framework (research.md R-06). | Injetar o `CalendarLocale` a partir de `ios-app` (campo em `IosUiDependencies` ou `CompositionLocal`) mudaria as dependências de todas as telas por um único seletor, e o `PeriodPickerDialogTest`, em `ios-ui`, continuaria importando `NSLocale` para fornecer o pt-BR; deixar o locale do aparelho mostraria o mês em inglês (FR-004). |
 
 ## Fases
 

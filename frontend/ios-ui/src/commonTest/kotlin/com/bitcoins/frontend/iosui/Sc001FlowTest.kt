@@ -38,6 +38,9 @@ import kotlin.test.fail
  * reinvestimento da sobra; a posição volta atualizada. Terceira parte (US4): o extrato tem as
  * movimentações do depósito, da compra e da venda (resgate e reinvestimento), da mais recente para
  * a mais antiga, e o detalhe do resgate mostra o investimento de origem.
+ *
+ * Cada tela é conferida nos formatos da 001: `R$ 1.234,56`, `0,00100000 BTC` e `dd/MM/aaaa HH:mm`.
+ * Nenhuma espera fixa: só `waitForIdle`, que espera a composição e as corrotinas do teste assentarem.
  */
 @OptIn(ExperimentalTestApi::class)
 class Sc001FlowTest {
@@ -56,6 +59,7 @@ class Sc001FlowTest {
             operate("Depositar", "1000")
             onNodeWithText("Depósito realizado").assertIsDisplayed()
             onNodeWithText("Novo saldo").assertIsDisplayed()
+            onAllNodesWithText(OCCURRED_AT_SHOWN).onFirst().assertIsDisplayed()
             onNodeWithContentDescription("Voltar").performClick()
             waitForIdle()
             onNodeWithText("R$ 1.000,00").assertIsDisplayed()
@@ -83,6 +87,8 @@ class Sc001FlowTest {
             onNode(hasText("Compra em") and hasClickAction()).performClick()
             waitForIdle()
             onNodeWithText("0,00189000 BTC").assertIsDisplayed()
+            // Data e hora da 001 (`dd/MM/aaaa HH:mm`, America/Sao_Paulo), falada por extenso.
+            onAllNodesWithText(OCCURRED_AT_SHOWN).onFirst().assertIsDisplayed()
 
             operate("Vender", "100")
             onNodeWithText("Venda realizada").assertIsDisplayed()
@@ -97,23 +103,29 @@ class Sc001FlowTest {
             onAllNodesWithText("R$ 399,07").onFirst().assertIsDisplayed()
 
             // Terceira parte (US4): aba Extrato com as movimentações das três operações (SC-001).
-            onNodeWithText("Extrato").performClick()
-            waitForIdle()
-            onNodeWithText("Últimos 90 dias").assertIsDisplayed()
-            onNodeWithText("4 movimentação(ões)").assertIsDisplayed()
-            // Da mais recente para a mais antiga; a lista pode passar da altura da tela.
-            val statement = onNode(hasScrollToNodeAction())
-            listOf("Reinvestimento", "Resgate", "Compra", "Depósito").forEach { type ->
-                statement.performScrollToNode(hasText(type) and hasClickAction())
-                onNode(hasText(type) and hasClickAction()).assertIsDisplayed()
-            }
-            onNode(hasText("Depósito") and hasText("R$ 1.000,00") and hasClickAction()).assertIsDisplayed()
-            statement.performScrollToNode(hasText("Resgate") and hasClickAction())
-            onNode(hasText("Resgate") and hasClickAction()).performClick()
-            waitForIdle()
-            onNodeWithText("Investimento de origem").assertIsDisplayed()
-            onNodeWithText("inv-${backend.trading.purchaseKeys[0]}").assertIsDisplayed()
+            checkStatement(backend)
         }
+
+    /** Extrato com depósito, compra, resgate e reinvestimento; o detalhe do resgate mostra a origem. */
+    private fun ComposeUiTest.checkStatement(backend: FakeBackend) {
+        onNodeWithText("Extrato").performClick()
+        waitForIdle()
+        onNodeWithText("Últimos 90 dias").assertIsDisplayed()
+        onNodeWithText("4 movimentação(ões)").assertIsDisplayed()
+        // Da mais recente para a mais antiga; a lista pode passar da altura da tela.
+        val statement = onNode(hasScrollToNodeAction())
+        listOf("Reinvestimento", "Resgate", "Compra", "Depósito").forEach { type ->
+            statement.performScrollToNode(hasText(type) and hasClickAction())
+            onNode(hasText(type) and hasClickAction()).assertIsDisplayed()
+        }
+        onNode(hasText("Depósito") and hasText("R$ 1.000,00") and hasClickAction()).assertIsDisplayed()
+        statement.performScrollToNode(hasText("Resgate") and hasClickAction())
+        onNode(hasText("Resgate") and hasClickAction()).performClick()
+        waitForIdle()
+        onNodeWithText("Investimento de origem").assertIsDisplayed()
+        onNodeWithText("inv-${backend.trading.purchaseKeys[0]}").assertIsDisplayed()
+        onAllNodesWithText(OCCURRED_AT_SHOWN).onFirst().assertIsDisplayed()
+    }
 
     private fun ComposeUiTest.register() {
         onNodeWithText("Ainda não tem conta? Cadastre-se").performClick()
@@ -148,4 +160,9 @@ class Sc001FlowTest {
     }
 
     private fun ComposeUiTest.field(label: String) = onNode(hasSetTextAction() and hasContentDescription(label))
+
+    private companion object {
+        /** `OCCURRED_AT` dos fakes (2026-12-09T10:00:00-03:00) como a tela o mostra. */
+        const val OCCURRED_AT_SHOWN = "09/12/2026 10:00"
+    }
 }
