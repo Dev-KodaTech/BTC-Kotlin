@@ -7,6 +7,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.uikit.OnFocusBehavior
 import androidx.compose.ui.window.ComposeUIViewController
 import com.bitcoins.frontend.core.theme.BitcoinsTheme
 import com.bitcoins.frontend.iosui.BitcoinsApp
@@ -15,13 +16,16 @@ import platform.UIKit.UIViewController
 
 /**
  * Ponto de entrada chamado pelo Swift (`MainViewControllerKt.MainViewController()`), com a
- * configuração padrão do `ComposeUIViewController` (specs/002-ios-app/research.md R-05). O tema
+ * `ComposeUIViewController` (specs/002-ios-app/research.md R-05). Com o teclado aberto, a tela não é
+ * deslocada inteira para cima (o padrão `FocusableAboveKeyboard` empurrava a barra de título, e o
+ * Voltar, para baixo da barra de status): cada tela com campo reserva o espaço do teclado
+ * (`imePadding`, `WindowInsets.safeDrawing`) e rola. O tema
  * segue a aparência do sistema e pinta a tela inteira com o fundo do esquema; a cobertura de
  * privacidade acompanha o ciclo de vida (R-14).
  */
 @Suppress("FunctionNaming", "ktlint:standard:function-naming") // nome que o Swift chama
 fun MainViewController(): UIViewController =
-    ComposeUIViewController {
+    ComposeUIViewController(configure = { onFocusBehavior = OnFocusBehavior.DoNothing }) {
         val dependencies = remember { IosAppDependencies() }
         val uiDependencies = remember(dependencies) { dependencies.forUi() }
         val inactive by dependencies.inactive.collectAsState()
