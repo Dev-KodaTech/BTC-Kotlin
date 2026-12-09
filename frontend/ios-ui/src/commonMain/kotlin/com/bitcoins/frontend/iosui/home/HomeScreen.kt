@@ -26,8 +26,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bitcoins.frontend.core.components.BitcoinsCard
@@ -37,10 +35,12 @@ import com.bitcoins.frontend.core.components.LoadingState
 import com.bitcoins.frontend.core.components.StaleQuoteNotice
 import com.bitcoins.frontend.core.theme.MinTouchTarget
 import com.bitcoins.frontend.iosui.common.BitcoinText
+import com.bitcoins.frontend.iosui.common.CardTitle
 import com.bitcoins.frontend.iosui.common.CurrencyText
 import com.bitcoins.frontend.iosui.common.DateTimeText
 import com.bitcoins.frontend.iosui.common.LoginTiming
 import com.bitcoins.frontend.iosui.common.RefreshOnTriggers
+import com.bitcoins.frontend.iosui.common.ValueLine
 import com.bitcoins.frontend.state.home.HomeUiState
 import com.bitcoins.frontend.state.home.HomeViewModel
 import com.bitcoins.frontend.state.home.QuoteUiState
@@ -198,27 +198,6 @@ private fun VolumeCard(
                 ErrorNotice(volume.message)
             }
         }
-    }
-}
-
-@Composable
-private fun CardTitle(
-    text: String,
-    modifier: Modifier = Modifier,
-) {
-    Text(text, style = MaterialTheme.typography.titleMedium, modifier = modifier.semantics { heading() })
-}
-
-/** Rótulo pequeno acima do valor; o valor quebra linha em vez de ser cortado (FR-013). */
-@Composable
-private fun ValueLine(
-    label: String,
-    modifier: Modifier = Modifier,
-    value: @Composable () -> Unit,
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        value()
     }
 }
 

@@ -8,11 +8,13 @@ import com.bitcoins.frontend.data.QuotationApi
 import com.bitcoins.frontend.data.TradingApi
 import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.FieldErrors
+import com.bitcoins.frontend.state.OperationOutcome
 import com.bitcoins.frontend.state.ScreenInput
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.frontend.state.home.QuoteUiState
 import com.bitcoins.frontend.state.isInconclusive
+import com.bitcoins.frontend.state.operationOutcome
 import com.bitcoins.frontend.state.session.PendingOperation
 import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.shared.constants.ErrorCode
@@ -48,6 +50,8 @@ data class PurchaseUiState(
     val error: String? = null,
     val submitting: Boolean = false,
     val confirmation: PurchaseConfirmation? = null,
+    /** Resultado do último envio; `null` antes de enviar, durante o envio e depois de editar o valor. */
+    val outcome: OperationOutcome? = null,
 )
 
 /**
@@ -78,7 +82,9 @@ class PurchaseViewModel(
     }
 
     fun onAmountChange(value: String) {
-        mutableState.update { it.copy(amount = value, amountError = null, error = null, confirmation = null) }
+        mutableState.update {
+            it.copy(amount = value, amountError = null, error = null, confirmation = null, outcome = null)
+        }
     }
 
     fun submit() {
@@ -95,7 +101,7 @@ class PurchaseViewModel(
                     return
                 }
             }
-        mutableState.value = current.copy(submitting = true, error = null, confirmation = null)
+        mutableState.value = current.copy(submitting = true, error = null, confirmation = null, outcome = null)
         val key = pending.keyFor(PendingOperation.PURCHASE, amount)
         viewModelScope.launch {
             val result = tradingApi.purchase(AmountRequest(amount), key.value)
@@ -129,7 +135,7 @@ class PurchaseViewModel(
     }
 
     private fun PurchaseUiState.afterResponse(result: ApiResult<PurchaseResponse>): PurchaseUiState {
-        val done = copy(submitting = false)
+        val done = copy(submitting = false, outcome = result.operationOutcome())
         return when (result) {
             is ApiResult.Success -> {
                 val confirmation = result.value.toConfirmation()

@@ -3,6 +3,7 @@ package com.bitcoins.frontend.state.account
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.BrInput
+import com.bitcoins.frontend.state.OperationOutcome
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.identity.MemorySessionStorage
 import com.bitcoins.frontend.state.identity.apiError
@@ -405,4 +406,89 @@ class DepositViewModelTest {
             assertEquals(1, api.depositRequests.size)
             assertEquals(false, viewModel.state.value.submitting)
         }
+
+    // Resultado do envio para a tela de operação (specs/002-ios-app/data-model.md §5; FR-025, FR-026)
+
+    @Test
+    fun anInconclusiveAnswerLeavesTheDepositUnconfirmedAndTheRetrySendsTheSameKeyAndAmount() =
+        runTest {
+            inconclusiveResults().forEach { failure ->
+                api.depositKeys.clear()
+                api.depositRequests.clear()
+                viewModel.onAmountChange("1.000,00")
+                api.depositResult = failure
+                viewModel.submit()
+
+                assertEquals(OperationOutcome.UNCONFIRMED, viewModel.state.value.outcome, "$failure")
+                assertEquals("1.000,00", viewModel.state.value.amount, "$failure")
+
+                viewModel.submit()
+
+                assertEquals(OperationOutcome.UNCONFIRMED, viewModel.state.value.outcome, "$failure")
+                assertEquals(listOf(AmountRequest("1000.00"), AmountRequest("1000.00")), api.depositRequests)
+                assertEquals(api.depositKeys[0], api.depositKeys[1], "$failure")
+
+                api.depositResult = ApiResult.Success(FakeAccountApi.deposit)
+                viewModel.submit()
+                assertEquals(OperationOutcome.CONFIRMED, viewModel.state.value.outcome, "$failure")
+            }
+        }
+
+    @Test
+    fun afterAConclusiveAnswerTheSameAmountIsANewIntentWithANewKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+            assertEquals(OperationOutcome.CONFIRMED, viewModel.state.value.outcome)
+
+            viewModel.onAmountChange("100")
+            api.depositResult = apiError(ErrorCode.IDEMPOTENCY_KEY_REUSED)
+            viewModel.submit()
+            assertEquals(OperationOutcome.REFUSED, viewModel.state.value.outcome)
+
+            viewModel.onAmountChange("100")
+            api.depositResult = ApiResult.Success(FakeAccountApi.deposit)
+            viewModel.submit()
+
+            assertEquals(listOf("chave-0", "chave-1", "chave-2"), api.depositKeys)
+        }
+
+    @Test
+    fun anExpiredSessionDuringTheSubmissionIsReportedAsSuch() =
+        runTest {
+            viewModel.onAmountChange("100")
+            api.depositResult = apiError(ErrorCode.UNAUTHENTICATED)
+
+            viewModel.submit()
+
+            assertEquals(OperationOutcome.SESSION_EXPIRED, viewModel.state.value.outcome)
+            assertEquals("100", viewModel.state.value.amount)
+        }
+
+    @Test
+    fun typingOrSubmittingAgainClearsThePreviousOutcome() =
+        runTest {
+            viewModel.onAmountChange("100")
+            api.depositResult = apiError(ErrorCode.SERVICE_UNAVAILABLE)
+            viewModel.submit()
+
+            viewModel.onAmountChange("150")
+            assertNull(viewModel.state.value.outcome)
+
+            val gate = CompletableDeferred<Unit>()
+            api.gate = gate
+            viewModel.submit()
+            assertNull(viewModel.state.value.outcome)
+            gate.complete(Unit)
+        }
+
+    private fun inconclusiveResults() =
+        listOf(
+            ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
+            ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE),
+            ApiResult.UnexpectedResponse(502),
+            apiError(ErrorCode.OPERATION_IN_PROGRESS),
+            apiError(ErrorCode.SERVICE_UNAVAILABLE),
+            apiError(ErrorCode.INTERNAL_ERROR),
+        )
 }

@@ -3,6 +3,9 @@ package com.bitcoins.frontend.iosui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -16,15 +19,21 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import com.bitcoins.frontend.core.components.LoadingState
+import com.bitcoins.frontend.iosui.account.DepositScreen
+import com.bitcoins.frontend.iosui.common.OperationCallbacks
 import com.bitcoins.frontend.iosui.home.HomeActions
 import com.bitcoins.frontend.iosui.home.HomeScreen
 import com.bitcoins.frontend.iosui.identity.LoginScreen
 import com.bitcoins.frontend.iosui.identity.RegisterScreen
 import com.bitcoins.frontend.iosui.shell.TabsShell
+import com.bitcoins.frontend.iosui.trading.PurchaseScreen
+import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.account.DepositViewModel
 import com.bitcoins.frontend.state.home.HomeViewModel
 import com.bitcoins.frontend.state.identity.LoginViewModel
 import com.bitcoins.frontend.state.identity.RegisterViewModel
 import com.bitcoins.frontend.state.session.SessionState
+import com.bitcoins.frontend.state.trading.PurchaseViewModel
 
 /**
  * Aplicativo iOS: um único `NavHost`, sem `enterTransition`/`exitTransition`, para manter as
@@ -40,20 +49,21 @@ fun BitcoinsApp(
     val navController = rememberNavController()
     val session by deps.sessionStore.state.collectAsStateWithLifecycle()
     val backStackEntry by navController.currentBackStackEntryAsState()
+    // Espelho do `submitting` da tela de operação visível: desabilita a troca de aba (FR-026a).
+    var operationInFlight by rememberSaveable { mutableStateOf(false) }
     FollowSession(session, navController)
 
     TabsShell(
         destination = backStackEntry?.destination,
         customerName = (session as? SessionState.Active)?.customerName.orEmpty(),
-        // Ligado pelas telas de operação (US2/US3), que espelham o seu `submitting` aqui.
-        operationInFlight = false,
+        operationInFlight = operationInFlight,
         onSelectTab = navController::openTab,
         onBack = { navController.popBackStack() },
         modifier = modifier,
     ) {
         NavHost(navController = navController, startDestination = Login()) {
             anonymousArea(deps, navController)
-            customerArea(deps, navController)
+            customerArea(deps, navController) { operationInFlight = it }
         }
     }
 }
@@ -92,7 +102,15 @@ private fun NavGraphBuilder.anonymousArea(
 private fun NavGraphBuilder.customerArea(
     deps: IosUiDependencies,
     navController: NavHostController,
+    onInFlightChange: (Boolean) -> Unit,
 ) {
+    val operationCallbacks =
+        OperationCallbacks(
+            onInFlightChange = onInFlightChange,
+            // A navegação guiada pela sessão leva ao login com o aviso; a tela de operação não navega.
+            onSessionExpired = { deps.sessionStore.expire(notice = UiMessages.EXPIRED_WITH_PENDING_OPERATION) },
+            onCheckStatement = { navController.openTab(Tab.STATEMENT) },
+        )
     composable<HomeTab> {
         HomeScreen(
             viewModel = viewModel { HomeViewModel(deps.accountApi, deps.quotationApi, deps.tradingApi) },
@@ -106,12 +124,30 @@ private fun NavGraphBuilder.customerArea(
             timing = deps.loginTiming,
         )
     }
-    // Destinos das próximas histórias (US2 a US4): registrados para nenhuma rota ficar sem destino.
+    // Operações empilhadas no Início (FR-006a); ao voltar, o Início é recomposto e atualiza o saldo.
+    composable<Deposit> {
+        DepositScreen(
+            viewModel = viewModel { DepositViewModel(deps.accountApi, deps.pendingRequests) },
+            connectivity = deps.connectivity,
+            refreshTriggers = deps.refreshTriggers,
+            callbacks = operationCallbacks,
+        )
+    }
+    composable<Purchase> {
+        PurchaseScreen(
+            viewModel =
+                viewModel {
+                    PurchaseViewModel(deps.tradingApi, deps.accountApi, deps.quotationApi, deps.pendingRequests)
+                },
+            connectivity = deps.connectivity,
+            refreshTriggers = deps.refreshTriggers,
+            callbacks = operationCallbacks,
+        )
+    }
+    // Destinos das próximas histórias (US3, US4): registrados para nenhuma rota ficar sem destino.
     composable<PositionTab> { LoadingState() }
     composable<StatementTab> { LoadingState() }
     composable<QuotesTab> { LoadingState() }
-    composable<Deposit> { LoadingState() }
-    composable<Purchase> { LoadingState() }
 }
 
 /**
