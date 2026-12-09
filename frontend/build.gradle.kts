@@ -1,6 +1,7 @@
 import dev.detekt.gradle.extensions.DetektExtension
 import org.jetbrains.kotlin.gradle.ExperimentalWasmDsl
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
 import org.jlleitschuh.gradle.ktlint.KtlintExtension
 
 plugins {
@@ -53,20 +54,37 @@ allprojects {
     }
 }
 
-// Alvo único: wasmJs. O código fica em commonMain para não impedir outros alvos (plan.md).
+// Alvos por módulo (specs/002-ios-app/plan.md, Structure Decision): wasmJs na web; iosArm64 e
+// iosSimulatorArm64 no iOS. Sem iosX64: o Compose 1.13.0 não publica o alvo (research.md R-01).
+// O código fica em commonMain para não impedir outros alvos.
+val webModules = setOf("core", "data", "state", "ui", "app")
+val iosModules = setOf("core", "data", "state", "ios-ui", "ios-app")
+
 subprojects {
     plugins.withId("org.jetbrains.kotlin.multiplatform") {
         configure<KotlinMultiplatformExtension> {
             jvmToolchain(25)
 
-            @OptIn(ExperimentalWasmDsl::class)
-            wasmJs {
-                browser {
-                    // Os testes rodam no Node (wasmJsNodeTest); o navegador não é exigido no CI.
-                    testTask { enabled = false }
+            if (project.name in webModules) {
+                @OptIn(ExperimentalWasmDsl::class)
+                wasmJs {
+                    browser {
+                        // Os testes rodam no Node (wasmJsNodeTest); o navegador não é exigido no CI.
+                        testTask { enabled = false }
+                    }
+                    nodejs()
                 }
-                nodejs()
             }
+
+            if (project.name in iosModules) {
+                iosArm64()
+                iosSimulatorArm64()
+            }
+        }
+
+        // Simulador dos testes nativos, sobrescrevível com -PiosSimulatorDevice (research.md R-07).
+        tasks.withType<KotlinNativeSimulatorTest>().configureEach {
+            device.set(providers.gradleProperty("iosSimulatorDevice").orElse("iPhone 17"))
         }
     }
 }

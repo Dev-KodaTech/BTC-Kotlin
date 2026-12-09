@@ -26,3 +26,9 @@ node_modules/
 Thumbs.db
 *.tmp
 *.swp
+
+# Xcode
+frontend/iosApp/Configuration/Local.xcconfig
+xcuserdata/
+*.xcuserstate
+DerivedData/
