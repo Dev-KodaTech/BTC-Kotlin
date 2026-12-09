@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.dp
 
-/** Ícones de traço do menu, desenhados aqui para não depender de uma biblioteca de ícones. */
+/** Ícones de traço do menu e das telas, desenhados aqui para não depender de uma biblioteca de ícones. */
 object BitcoinsIcons {
     val dashboard: ImageVector by lazy {
         strokeIcon("Dashboard", "M3 3h7v7h-7z", "M14 3h7v7h-7z", "M3 14h7v7h-7z", "M14 14h7v7h-7z")
@@ -21,6 +21,8 @@ object BitcoinsIcons {
         strokeIcon("Extrato", "M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01")
     }
     val quoteHistory: ImageVector by lazy { strokeIcon("Histórico", CIRCLE, "M12 7v5l3 2") }
+    val close: ImageVector by lazy { strokeIcon("Fechar", "M6 6l12 12M18 6L6 18") }
+    val arrowForward: ImageVector by lazy { strokeIcon("Avançar", "M5 12h14M13 6l6 6-6 6") }
 }
 
 /** Círculo de raio 9 centrado na área de 24 x 24. */

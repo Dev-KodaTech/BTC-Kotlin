@@ -138,7 +138,9 @@ private fun AppNavigation(dependencies: AppDependencies) {
             )
         }
 
-    AppShell(navigation = navigation) {
+    // O login ocupa a janela inteira, sem o cabeçalho da moldura.
+    val fullBleed = navigation == null && (destination == null || destination.hasRoute<LoginRoute>())
+    AppShell(navigation = navigation, fullBleed = fullBleed) {
         NavHost(navController = navController, startDestination = startDestination) {
             composable<LoginRoute> { entry ->
                 LoginScreen(
