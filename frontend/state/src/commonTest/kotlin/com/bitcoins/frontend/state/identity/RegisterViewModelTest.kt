@@ -3,8 +3,12 @@ package com.bitcoins.frontend.state.identity
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.session.InMemorySessionStorage
+import com.bitcoins.frontend.state.session.SessionState
+import com.bitcoins.frontend.state.session.SessionStore
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
+import com.bitcoins.shared.contracts.LoginRequest
 import com.bitcoins.shared.contracts.RegisterCustomerRequest
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +24,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class RegisterViewModelTest {
@@ -185,4 +190,105 @@ class RegisterViewModelTest {
 
         assertFalse("senha-segura" in viewModel.state.value.toString())
     }
+
+    // Login automático após o cadastro, só no iOS (specs/002-ios-app: FR-015a; research.md D-7).
+
+    private val sessionStore = SessionStore(InMemorySessionStorage()) { Instant.parse("2026-12-07T17:30:00Z") }
+
+    private fun autoLoginViewModel(): RegisterViewModel = RegisterViewModel(api, sessionStore).also { viewModel = it }
+
+    @Test
+    fun withASessionStoreSuccessfulRegistrationLogsInWithTheSameCredentials() =
+        runTest {
+            autoLoginViewModel()
+            fill()
+
+            viewModel.submit()
+
+            assertEquals(listOf(LoginRequest("ana@exemplo.com", "senha-segura")), api.loginRequests)
+            assertEquals(
+                SessionState.Active("jwt", Instant.parse("2026-12-07T19:30:00Z"), "Ana Souza", "ana@exemplo.com"),
+                sessionStore.state.value,
+            )
+            val state = viewModel.state.value
+            assertTrue(state.registered)
+            assertNull(state.autoLoginFailure)
+            assertEquals("", state.password)
+            assertFalse(state.submitting)
+        }
+
+    @Test
+    fun refusedAutomaticLoginKeepsTheEmailClearsThePasswordAndExplainsTheCause() =
+        runTest {
+            autoLoginViewModel()
+            api.loginResult = apiError(ErrorCode.INVALID_CREDENTIALS)
+            fill()
+
+            viewModel.submit()
+
+            val state = viewModel.state.value
+            assertTrue(state.registered)
+            assertEquals(ErrorCode.INVALID_CREDENTIALS.message, state.autoLoginFailure)
+            assertEquals("ana@exemplo.com", state.email)
+            assertEquals("", state.password)
+            assertEquals(SessionState.Anonymous, sessionStore.state.value)
+        }
+
+    @Test
+    fun automaticLoginWithoutResponseExplainsTheNetworkCause() =
+        runTest {
+            autoLoginViewModel()
+            api.loginResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+            fill()
+
+            viewModel.submit()
+
+            val state = viewModel.state.value
+            assertEquals(UiMessages.OFFLINE, state.autoLoginFailure)
+            assertEquals("ana@exemplo.com", state.email)
+            assertEquals("", state.password)
+            assertEquals(SessionState.Anonymous, sessionStore.state.value)
+        }
+
+    @Test
+    fun thePasswordIsClearedAsSoonAsTheLoginResponseArrives() =
+        runTest {
+            autoLoginViewModel()
+            fill()
+            val gate = CompletableDeferred<Unit>()
+            api.gate = gate
+
+            viewModel.submit()
+
+            assertTrue(viewModel.state.value.submitting)
+            gate.complete(Unit)
+            assertEquals("", viewModel.state.value.password)
+            assertFalse(viewModel.state.value.submitting)
+        }
+
+    @Test
+    fun failedRegistrationDoesNotTryToLogIn() =
+        runTest {
+            autoLoginViewModel()
+            api.registerResult = apiError(ErrorCode.EMAIL_ALREADY_REGISTERED)
+            fill()
+
+            viewModel.submit()
+
+            assertEquals(emptyList(), api.loginRequests)
+            assertFalse(viewModel.state.value.registered)
+            assertEquals(SessionState.Anonymous, sessionStore.state.value)
+        }
+
+    @Test
+    fun withoutASessionStoreTheWebBehaviourIsUnchanged() =
+        runTest {
+            fill()
+
+            viewModel.submit()
+
+            assertEquals(emptyList(), api.loginRequests)
+            assertTrue(viewModel.state.value.registered)
+            assertNull(viewModel.state.value.autoLoginFailure)
+        }
 }

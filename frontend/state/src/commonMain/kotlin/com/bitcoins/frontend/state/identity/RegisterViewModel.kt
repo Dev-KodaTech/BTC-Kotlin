@@ -6,8 +6,11 @@ import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.IdentityApi
 import com.bitcoins.frontend.state.FieldErrors
 import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.session.SessionStore
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.ErrorResponse
+import com.bitcoins.shared.contracts.LoginRequest
+import com.bitcoins.shared.contracts.LoginResponse
 import com.bitcoins.shared.contracts.RegisterCustomerRequest
 import com.bitcoins.shared.validation.IdentityValidation
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,8 +18,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Instant
 
-/** Estado da tela de cadastro. Erros por campo e geral já vêm como texto pt-BR. */
+/**
+ * Estado da tela de cadastro. Erros por campo e geral já vêm como texto pt-BR. [autoLoginFailure] é
+ * a causa da recusa (ou da falta de resposta) do login automático feito após o cadastro, só no iOS
+ * (specs/002-ios-app: FR-015a); com ela, a conta existe e o login é refeito pelo cliente.
+ */
 data class RegisterUiState(
     val name: String = "",
     val email: String = "",
@@ -27,6 +35,7 @@ data class RegisterUiState(
     val error: String? = null,
     val submitting: Boolean = false,
     val registered: Boolean = false,
+    val autoLoginFailure: String? = null,
 ) {
     override fun toString(): String = "RegisterUiState(name=$name, email=$email, submitting=$submitting)"
 }
@@ -34,9 +43,15 @@ data class RegisterUiState(
 /**
  * Cadastro (US1): valida o formato com `/shared/validation`, chama a API e expõe o resultado. A
  * unicidade do email e as demais regras são decididas pelo backend.
+ *
+ * Com [sessionStore] (iOS), o cadastro concluído é seguido do login com as mesmas credenciais
+ * (specs/002-ios-app: FR-015a; research.md D-7). A senha só existe no estado da tela e no pedido, e
+ * sai do estado assim que a resposta do login chega. Sem [sessionStore] (web), o cadastro termina
+ * no próprio cadastro, como antes.
  */
 class RegisterViewModel(
     private val api: IdentityApi,
+    private val sessionStore: SessionStore? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(RegisterUiState())
     val state: StateFlow<RegisterUiState> = mutableState.asStateFlow()
@@ -65,8 +80,42 @@ class RegisterViewModel(
         mutableState.value = checked.copy(submitting = true)
         viewModelScope.launch {
             val result = api.register(RegisterCustomerRequest(current.name, current.email, current.password))
-            mutableState.update { it.afterResponse(result) }
+            val store = sessionStore
+            if (result is ApiResult.Success && store != null) {
+                logInAutomatically(store)
+            } else {
+                mutableState.update { it.afterResponse(result) }
+            }
         }
+    }
+
+    /**
+     * Login automático (FR-015a): usa o email e a senha do estado (os do cadastro, campos travados
+     * durante o envio) e limpa a senha assim que a resposta chega, com sucesso ou não.
+     */
+    private suspend fun logInAutomatically(store: SessionStore) {
+        val sent = mutableState.value
+        val result = api.login(LoginRequest(sent.email, sent.password))
+        val failure =
+            when (result) {
+                is ApiResult.Success -> startSession(store, result.value, sent.email)
+                is ApiResult.ApiFailure -> UiMessages.apiMessage(result.error)
+                is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> UiMessages.transportFailure(result)
+            }
+        mutableState.update {
+            it.copy(submitting = false, registered = true, password = "", autoLoginFailure = failure)
+        }
+    }
+
+    /** Inicia a sessão; devolve a causa da falha, ou `null` quando a sessão começou. */
+    private fun startSession(
+        store: SessionStore,
+        response: LoginResponse,
+        email: String,
+    ): String? {
+        val expiresAt = Instant.parseOrNull(response.expiresAt) ?: return UiMessages.UNEXPECTED_RESPONSE
+        store.start(response.accessToken, expiresAt, response.customerName, email)
+        return null
     }
 
     private fun RegisterUiState.afterResponse(result: ApiResult<*>): RegisterUiState {
