@@ -286,6 +286,17 @@ https://repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-backhandler/1.13.0/
   nos rótulos internos (CMP-7870), a decisão é **não aceitar** (FR-004 não admite outro idioma):
   substituir por dois `DatePicker` em modo calendário com cabeçalhos e botões próprios em pt-BR, ou
   ocultar os rótulos internos com título próprio; o desfecho é registrado aqui (tasks T084, T115).
+  **Desfecho (T084, 2026-12-09)**: adotada a alternativa de **dois `DatePicker`** em modo
+  calendário ("Data inicial" e "Data final", um calendário por vez), com título, botões ("Aplicar",
+  "Cancelar", "Últimos 90 dias") e as datas escolhidas em texto falado, todos próprios em pt-BR;
+  `title = null`, `headline = null` e `showModeToggle = false` tiram os rótulos internos. Motivo
+  decisivo, além do CMP-7870: o `DateRangePicker` não deixa escolher o fim antes do início, e a
+  US4 cenário 2 pede que esse período seja recusado com a mensagem da 001 antes do envio (D-8). O
+  idioma do calendário é fixado com `DatePickerState(locale = NSLocale("pt_BR"))` (no iOS o
+  `CalendarLocale` é `NSLocale`); `PeriodPickerDialogTest` confere no simulador que o mês aparece em
+  pt-BR e que nenhum texto em inglês ("Select", "Cancel", "OK") é exibido. Os rótulos de
+  acessibilidade das setas de mês continuam vindo do Material 3 e são conferidos no aparelho
+  (T089, T115).
 - **Medição de contraste** (SC-008): (a) teste automatizado em `core/commonTest` (executado em
   `iosSimulatorArm64Test` no CI) calcula a razão WCAG 2.x (luminância relativa) de cada par
   texto/fundo e ícone/fundo dos dois esquemas, exigindo 4,5:1 e 3:1; (b) auditoria do Accessibility

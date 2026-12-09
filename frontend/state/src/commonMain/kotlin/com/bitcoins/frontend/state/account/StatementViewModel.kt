@@ -45,12 +45,16 @@ data class StatementItem(
 data class StatementPeriodFilter(
     val from: String? = null,
     val to: String? = null,
-)
+) {
+    /** Data inicial posterior à final; `AAAA-MM-DD` ordena como data na comparação de texto. */
+    val inverted: Boolean get() = from != null && to != null && from > to
+}
 
 /**
  * Estado da tela de extrato. [fromInput] e [toInput] são o texto digitado em `dd/MM/aaaa`; [applied] é o período da
  * lista exibida, que só muda ao aplicar ou limpar o filtro. Em falha, a última lista lida é mantida
- * e [error] traz a mensagem.
+ * e [error] traz a mensagem. [appending] diz que a leitura em curso é a da página seguinte, a ser
+ * acrescentada à lista (iOS), e não a troca da lista.
  */
 data class StatementUiState(
     val fromInput: String = "",
@@ -59,6 +63,7 @@ data class StatementUiState(
     val toError: String? = null,
     val applied: StatementPeriodFilter = StatementPeriodFilter(),
     val loading: Boolean = false,
+    val appending: Boolean = false,
     val loaded: Boolean = false,
     val items: List<StatementItem> = emptyList(),
     val page: Int = 0,
@@ -94,8 +99,13 @@ data class StatementUiState(
 /**
  * Extrato (US7): lista as movimentações do período, da mais recente para a mais antiga, uma página
  * por vez. Sem filtro, a API devolve os últimos 90 dias. As datas digitadas em `dd/MM/aaaa` são
- * convertidas e conferidas com `/shared/validation` ([BrInput]) antes da chamada; a ordem, a validade
- * do período (data inicial não posterior à final) e o total vêm da API.
+ * convertidas e conferidas com `/shared/validation` ([BrInput]) antes da chamada; a ordem e o total
+ * vêm da API. O período invertido (data inicial posterior à final) é recusado aqui mesmo, com a
+ * mensagem da 001 e sem chamar a API (specs/002-ios-app research.md D-8); a API continua decidindo
+ * os demais casos.
+ *
+ * A web troca de página ([nextPage], [previousPage]); o iOS acrescenta páginas à lista conforme a
+ * rolagem ([appendNextPage]; D-14) e escolhe o período pelo seletor de datas ([setPeriod]).
  */
 class StatementViewModel(
     private val api: AccountApi,
@@ -120,6 +130,11 @@ class StatementViewModel(
         load(current.applied, current.page)
     }
 
+    /** Relê a primeira página do período aplicado, descartando as páginas acrescentadas (iOS). */
+    fun refreshFromStart() {
+        load(mutableState.value.applied, page = 0)
+    }
+
     /** Converte e valida as datas digitadas e, se válidas, pede a primeira página do novo período. */
     fun applyFilter() {
         val current = mutableState.value
@@ -135,6 +150,25 @@ class StatementViewModel(
                 toError = (to as? ScreenInput.Invalid)?.message,
                 error = null,
             )
+    }
+
+    /**
+     * Período escolhido no seletor de datas, já em `AAAA-MM-DD` (os dois `null` são os últimos 90
+     * dias). As datas passam a aparecer também nos campos digitados.
+     */
+    fun setPeriod(
+        from: String?,
+        to: String?,
+    ) {
+        mutableState.update {
+            it.copy(
+                fromInput = from?.let(::formatDate).orEmpty(),
+                toInput = to?.let(::formatDate).orEmpty(),
+                fromError = null,
+                toError = null,
+            )
+        }
+        load(StatementPeriodFilter(from, to), page = 0)
     }
 
     /** Volta aos últimos 90 dias, na primeira página. */
@@ -153,94 +187,120 @@ class StatementViewModel(
         if (current.hasPrevious && !current.loading) load(current.applied, current.page - 1)
     }
 
+    /**
+     * Busca a página seguinte do período aplicado e a acrescenta aos itens exibidos, sem repetir os
+     * que já estão na lista (uma movimentação nova desloca as páginas). Nada faz na última página nem
+     * durante outra leitura.
+     */
+    fun appendNextPage() {
+        val current = mutableState.value
+        if (current.hasNext && !current.loading) load(current.applied, current.page + 1, append = true)
+    }
+
+    /** Lê [page] de [period]; o período invertido é recusado sem chamar a API (D-8). */
     private fun load(
         period: StatementPeriodFilter,
         page: Int,
+        append: Boolean = false,
     ) {
+        if (period.inverted) {
+            mutableState.update { it.copy(error = ErrorCode.INVALID_PERIOD.message) }
+            return
+        }
         val request = ++latestRequest
-        mutableState.update { it.copy(loading = true, error = null) }
+        mutableState.update { it.copy(loading = true, appending = append, error = null) }
         viewModelScope.launch {
             val result = api.statement(period.from, period.to, page, StatementValidation.DEFAULT_PAGE_SIZE)
-            if (request == latestRequest) mutableState.update { it.afterResponse(period, result) }
+            if (request == latestRequest) mutableState.update { it.afterResponse(period, result, append) }
         }
-    }
-
-    private fun StatementUiState.afterResponse(
-        period: StatementPeriodFilter,
-        result: ApiResult<StatementResponse>,
-    ): StatementUiState =
-        when (result) {
-            is ApiResult.Success -> {
-                copy(
-                    applied = period,
-                    loading = false,
-                    loaded = true,
-                    items = result.value.items.map { it.toItem() },
-                    page = result.value.page,
-                    totalPages = result.value.totalPages,
-                    totalItems = result.value.totalItems,
-                    error = null,
-                )
-            }
-
-            is ApiResult.ApiFailure -> {
-                copy(loading = false).withApiError(result.error)
-            }
-
-            is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
-                copy(loading = false, error = UiMessages.transportFailure(result))
-            }
-        }
-
-    private fun StatementUiState.withApiError(error: ErrorResponse): StatementUiState =
-        when (error.code) {
-            ErrorCode.VALIDATION_FAILED -> {
-                val fields = FieldErrors.split(error, FROM, TO)
-                copy(
-                    fromError = fields.onScreen[FROM] ?: fromError,
-                    toError = fields.onScreen[TO] ?: toError,
-                    error = fields.offScreenMessage(error),
-                )
-            }
-
-            // Data inicial posterior à final: só o domínio decide (FR-039).
-            ErrorCode.INVALID_PERIOD -> {
-                copy(error = error.message)
-            }
-
-            // Sessão expirada, indisponibilidade ou erro interno: a mensagem da API (com o código da
-            // requisição no erro interno). Na sessão expirada, a navegação leva ao login.
-            ErrorCode.UNAUTHENTICATED,
-            ErrorCode.SERVICE_UNAVAILABLE,
-            ErrorCode.INTERNAL_ERROR,
-            -> {
-                copy(error = UiMessages.apiMessage(error))
-            }
-
-            // Códigos que esta rota não devolve (contracts/errors.md, Erros por operação).
-            ErrorCode.MALFORMED_REQUEST,
-            ErrorCode.INVALID_CREDENTIALS,
-            ErrorCode.LOGIN_TEMPORARILY_BLOCKED,
-            ErrorCode.EMAIL_ALREADY_REGISTERED,
-            ErrorCode.INSUFFICIENT_BALANCE,
-            ErrorCode.AMOUNT_BELOW_MINIMUM_FRACTION,
-            ErrorCode.AMOUNT_EXCEEDS_POSITION,
-            ErrorCode.OPERATION_IN_PROGRESS,
-            ErrorCode.IDEMPOTENCY_KEY_REUSED,
-            ErrorCode.QUOTE_UNAVAILABLE,
-            ErrorCode.NOT_FOUND,
-            ErrorCode.METHOD_NOT_ALLOWED,
-            ErrorCode.UNSUPPORTED_MEDIA_TYPE,
-            -> {
-                copy(error = UiMessages.UNEXPECTED_RESPONSE)
-            }
-        }
-
-    private companion object {
-        const val FROM = "from"
-        const val TO = "to"
     }
 }
+
+/** Estado depois da resposta da API: a lista nova ou acrescentada, ou o erro mantendo a lista atual. */
+private fun StatementUiState.afterResponse(
+    period: StatementPeriodFilter,
+    result: ApiResult<StatementResponse>,
+    append: Boolean,
+): StatementUiState =
+    when (result) {
+        is ApiResult.Success -> {
+            val received = result.value.items.map { it.toItem() }
+            copy(
+                applied = period,
+                loading = false,
+                appending = false,
+                loaded = true,
+                items =
+                    if (append) {
+                        items +
+                            received.filterNot { new ->
+                                items.any { it.id == new.id }
+                            }
+                    } else {
+                        received
+                    },
+                page = result.value.page,
+                totalPages = result.value.totalPages,
+                totalItems = result.value.totalItems,
+                error = null,
+            )
+        }
+
+        is ApiResult.ApiFailure -> {
+            copy(loading = false, appending = false).withApiError(result.error)
+        }
+
+        is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
+            copy(loading = false, appending = false, error = UiMessages.transportFailure(result))
+        }
+    }
+
+private fun StatementUiState.withApiError(error: ErrorResponse): StatementUiState =
+    when (error.code) {
+        ErrorCode.VALIDATION_FAILED -> {
+            val fields = FieldErrors.split(error, FROM, TO)
+            copy(
+                fromError = fields.onScreen[FROM] ?: fromError,
+                toError = fields.onScreen[TO] ?: toError,
+                error = fields.offScreenMessage(error),
+            )
+        }
+
+        // Data inicial posterior à final: só o domínio decide (FR-039).
+        ErrorCode.INVALID_PERIOD -> {
+            copy(error = error.message)
+        }
+
+        // Sessão expirada, indisponibilidade ou erro interno: a mensagem da API (com o código da
+        // requisição no erro interno). Na sessão expirada, a navegação leva ao login.
+        ErrorCode.UNAUTHENTICATED,
+        ErrorCode.SERVICE_UNAVAILABLE,
+        ErrorCode.INTERNAL_ERROR,
+        -> {
+            copy(error = UiMessages.apiMessage(error))
+        }
+
+        // Códigos que esta rota não devolve (contracts/errors.md, Erros por operação).
+        ErrorCode.MALFORMED_REQUEST,
+        ErrorCode.INVALID_CREDENTIALS,
+        ErrorCode.LOGIN_TEMPORARILY_BLOCKED,
+        ErrorCode.EMAIL_ALREADY_REGISTERED,
+        ErrorCode.INSUFFICIENT_BALANCE,
+        ErrorCode.AMOUNT_BELOW_MINIMUM_FRACTION,
+        ErrorCode.AMOUNT_EXCEEDS_POSITION,
+        ErrorCode.OPERATION_IN_PROGRESS,
+        ErrorCode.IDEMPOTENCY_KEY_REUSED,
+        ErrorCode.QUOTE_UNAVAILABLE,
+        ErrorCode.NOT_FOUND,
+        ErrorCode.METHOD_NOT_ALLOWED,
+        ErrorCode.UNSUPPORTED_MEDIA_TYPE,
+        -> {
+            copy(error = UiMessages.UNEXPECTED_RESPONSE)
+        }
+    }
+
+private const val FROM = "from"
+private const val TO = "to"
 
 /** Movimentação da API como a tela a mostra. */
 private fun LedgerEntryResponse.toItem(): StatementItem =

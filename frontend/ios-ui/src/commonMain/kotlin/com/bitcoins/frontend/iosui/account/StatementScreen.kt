@@ -1,0 +1,245 @@
+package com.bitcoins.frontend.iosui.account
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bitcoins.frontend.core.components.BitcoinsCard
+import com.bitcoins.frontend.core.components.BitcoinsIcons
+import com.bitcoins.frontend.core.components.ErrorNotice
+import com.bitcoins.frontend.core.components.LoadingState
+import com.bitcoins.frontend.core.theme.MinTouchTarget
+import com.bitcoins.frontend.iosui.common.BitcoinText
+import com.bitcoins.frontend.iosui.common.CardTitle
+import com.bitcoins.frontend.iosui.common.CurrencyText
+import com.bitcoins.frontend.iosui.common.DateTimeText
+import com.bitcoins.frontend.iosui.common.RefreshOnTriggers
+import com.bitcoins.frontend.iosui.common.ValueLine
+import com.bitcoins.frontend.state.account.StatementItem
+import com.bitcoins.frontend.state.account.StatementUiState
+import com.bitcoins.frontend.state.account.StatementViewModel
+import com.bitcoins.frontend.state.platform.RefreshReason
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Extrato (US4): o período aplicado em texto, o seletor de datas ("Período"), o total de
+ * movimentações e a lista, da mais recente para a mais antiga. Ao chegar perto do fim da lista, a
+ * página seguinte é buscada e acrescentada (D-14; US4 cenário 3); "Carregar mais" faz o mesmo sem
+ * rolar (VoiceOver) e depois de uma falha. O período invertido é recusado pelo [StatementViewModel]
+ * antes do envio, com a mensagem da 001 (US4 cenário 2). Toque numa movimentação abre o detalhe.
+ *
+ * Lê a primeira página na primeira exibição e a cada atualização (puxar a lista, gatilhos); ao voltar
+ * do detalhe, mantém as páginas já acrescentadas e a posição da rolagem.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StatementScreen(
+    viewModel: StatementViewModel,
+    refreshTriggers: Flow<RefreshReason>,
+    onOpenEntry: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    var choosingPeriod by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(viewModel) { if (!viewModel.state.value.loaded) viewModel.refreshFromStart() }
+    RefreshOnTriggers(refreshTriggers, viewModel::refreshFromStart)
+    val listState = rememberLazyListState()
+    AppendNearTheEnd(listState, state, viewModel::appendNextPage)
+
+    PullToRefreshBox(
+        isRefreshing = state.loading && state.loaded && !state.appending,
+        onRefresh = viewModel::refreshFromStart,
+        modifier = modifier.fillMaxSize(),
+    ) {
+        StatementList(
+            state = state,
+            listState = listState,
+            actions =
+                StatementListActions(
+                    onChoosePeriod = { choosingPeriod = true },
+                    onOpenEntry = onOpenEntry,
+                    onLoadMore = viewModel::appendNextPage,
+                ),
+        )
+    }
+    if (choosingPeriod) {
+        PeriodPickerDialog(
+            initialFrom = state.applied.from,
+            initialTo = state.applied.to,
+            onApply = { from, to ->
+                choosingPeriod = false
+                viewModel.setPeriod(from, to)
+            },
+            onDismiss = { choosingPeriod = false },
+        )
+    }
+}
+
+/** Busca a próxima página quando um dos últimos itens fica visível; não insiste depois de uma falha. */
+@Composable
+private fun AppendNearTheEnd(
+    listState: LazyListState,
+    state: StatementUiState,
+    onAppend: () -> Unit,
+) {
+    val nearTheEnd by remember(listState) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: 0
+            info.totalItemsCount > 0 && lastVisible >= info.totalItemsCount - APPEND_THRESHOLD
+        }
+    }
+    val canAppend = state.loaded && state.hasNext && !state.loading && state.error == null
+    val currentOnAppend by rememberUpdatedState(onAppend)
+    LaunchedEffect(nearTheEnd, canAppend) { if (nearTheEnd && canAppend) currentOnAppend() }
+}
+
+private class StatementListActions(
+    val onChoosePeriod: () -> Unit,
+    val onOpenEntry: (String) -> Unit,
+    val onLoadMore: () -> Unit,
+)
+
+@Composable
+private fun StatementList(
+    state: StatementUiState,
+    listState: LazyListState,
+    actions: StatementListActions,
+    modifier: Modifier = Modifier,
+) {
+    val content = Modifier.widthIn(max = MAX_CONTENT_WIDTH.dp).fillMaxWidth()
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        item(key = "title") {
+            Text("Extrato", style = MaterialTheme.typography.headlineMedium, modifier = content.semantics { heading() })
+        }
+        item(key = "period") { PeriodCard(state, actions.onChoosePeriod, content) }
+        state.error?.let { error -> item(key = "error") { ErrorNotice(error, modifier = content) } }
+        when {
+            state.loading && !state.loaded -> {
+                item(key = "loading") { LoadingState(content) }
+            }
+
+            state.empty -> {
+                item(key = "empty") { BitcoinsCard(modifier = content) { Text(EMPTY_STATEMENT) } }
+            }
+
+            state.loaded -> {
+                items(state.items, key = { it.id }) { entry ->
+                    EntryCard(entry, onOpen = { actions.onOpenEntry(entry.id) }, content)
+                }
+                item(key = "footer") { ListFooter(state, actions.onLoadMore, content) }
+            }
+        }
+    }
+}
+
+/** Período aplicado e total, em texto lido pelo VoiceOver, e o botão do seletor de datas. */
+@Composable
+private fun PeriodCard(
+    state: StatementUiState,
+    onChoosePeriod: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BitcoinsCard(modifier = modifier) {
+        ValueLine("Período") { Text(state.periodDescription, style = MaterialTheme.typography.titleMedium) }
+        if (state.loaded) Text(state.totalItemsDescription, style = MaterialTheme.typography.bodyMedium)
+        OutlinedButton(onClick = onChoosePeriod, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(BitcoinsIcons.statement, contentDescription = null)
+                Text(CHOOSE_PERIOD)
+            }
+        }
+    }
+}
+
+/** Uma movimentação com os valores do seu tipo; o cartão inteiro é o alvo de toque do detalhe. */
+@Composable
+private fun EntryCard(
+    entry: StatementItem,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    BitcoinsCard(
+        modifier =
+            modifier.clickable(onClickLabel = "Ver detalhes da movimentação", role = Role.Button, onClick = onOpen),
+    ) {
+        CardTitle(entry.typeLabel)
+        DateTimeText(entry.occurredAt, style = MaterialTheme.typography.bodyMedium)
+        ValueLine("Valor") { CurrencyText(entry.brlAmount) }
+        entry.btcQuantity?.let { quantity -> ValueLine("Quantidade") { BitcoinText(quantity) } }
+        if (entry.price != null && entry.priceLabel != null) {
+            ValueLine(entry.priceLabel.orEmpty()) { CurrencyText(entry.price.orEmpty()) }
+        }
+    }
+}
+
+/** Carregando a próxima página, "Carregar mais" ou o fim da lista. */
+@Composable
+private fun ListFooter(
+    state: StatementUiState,
+    onLoadMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    when {
+        state.appending -> {
+            LoadingState(modifier)
+        }
+
+        state.hasNext -> {
+            TextButton(onClick = onLoadMore, modifier = modifier.heightIn(min = MinTouchTarget)) { Text(LOAD_MORE) }
+        }
+
+        else -> {
+            Text(
+                END_OF_LIST,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = modifier,
+            )
+        }
+    }
+}
+
+internal const val CHOOSE_PERIOD = "Período"
+internal const val LOAD_MORE = "Carregar mais"
+internal const val EMPTY_STATEMENT = "Nenhuma movimentação no período."
+internal const val END_OF_LIST = "Fim do extrato no período."
+private const val APPEND_THRESHOLD = 3
+private const val MAX_CONTENT_WIDTH = 720

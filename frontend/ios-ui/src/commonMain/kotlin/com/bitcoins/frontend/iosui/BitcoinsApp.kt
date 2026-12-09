@@ -20,13 +20,15 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
-import com.bitcoins.frontend.core.components.LoadingState
 import com.bitcoins.frontend.iosui.account.DepositScreen
+import com.bitcoins.frontend.iosui.account.EntryDetail
+import com.bitcoins.frontend.iosui.account.StatementScreen
 import com.bitcoins.frontend.iosui.common.OperationCallbacks
 import com.bitcoins.frontend.iosui.home.HomeActions
 import com.bitcoins.frontend.iosui.home.HomeScreen
 import com.bitcoins.frontend.iosui.identity.LoginScreen
 import com.bitcoins.frontend.iosui.identity.RegisterScreen
+import com.bitcoins.frontend.iosui.quotation.QuotesScreen
 import com.bitcoins.frontend.iosui.shell.TabsShell
 import com.bitcoins.frontend.iosui.trading.InvestmentDetail
 import com.bitcoins.frontend.iosui.trading.PositionActions
@@ -36,9 +38,11 @@ import com.bitcoins.frontend.iosui.trading.SaleScreen
 import com.bitcoins.frontend.state.OperationOutcome
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.DepositViewModel
+import com.bitcoins.frontend.state.account.StatementViewModel
 import com.bitcoins.frontend.state.home.HomeViewModel
 import com.bitcoins.frontend.state.identity.LoginViewModel
 import com.bitcoins.frontend.state.identity.RegisterViewModel
+import com.bitcoins.frontend.state.quotation.QuoteHistoryViewModel
 import com.bitcoins.frontend.state.session.SessionState
 import com.bitcoins.frontend.state.trading.PositionViewModel
 import com.bitcoins.frontend.state.trading.PurchaseViewModel
@@ -107,7 +111,7 @@ private fun NavGraphBuilder.anonymousArea(
     }
 }
 
-/** As quatro abas e os destinos empilhados nelas; os ainda não implementados mostram carregamento. */
+/** As quatro abas e os destinos empilhados nelas. */
 private fun NavGraphBuilder.customerArea(
     deps: IosUiDependencies,
     navController: NavHostController,
@@ -154,9 +158,38 @@ private fun NavGraphBuilder.customerArea(
         )
     }
     positionArea(deps, navController, operationCallbacks)
-    // Destinos da próxima história (US4): registrados para nenhuma rota ficar sem destino.
-    composable<StatementTab> { LoadingState() }
-    composable<QuotesTab> { LoadingState() }
+    statementArea(deps, navController)
+    composable<QuotesTab> {
+        QuotesScreen(
+            viewModel = viewModel { QuoteHistoryViewModel(deps.quotationApi) },
+            refreshTriggers = deps.refreshTriggers,
+        )
+    }
+}
+
+/**
+ * Aba Extrato e o detalhe da movimentação empilhado nela (US4). Os dois usam o mesmo
+ * [StatementViewModel], guardado na entrada da aba: o detalhe mostra a movimentação já lida, e ao
+ * voltar a lista mantém as páginas acrescentadas.
+ */
+private fun NavGraphBuilder.statementArea(
+    deps: IosUiDependencies,
+    navController: NavHostController,
+) {
+    composable<StatementTab> { entry ->
+        StatementScreen(
+            viewModel = viewModel(viewModelStoreOwner = entry) { StatementViewModel(deps.accountApi) },
+            refreshTriggers = deps.refreshTriggers,
+            onOpenEntry = { navController.navigate(EntryDetail(it)) },
+        )
+    }
+    composable<EntryDetail> { entry ->
+        val id = entry.toRoute<EntryDetail>().id
+        val owner = remember(entry) { navController.getBackStackEntry<StatementTab>() }
+        val statementViewModel = viewModel(viewModelStoreOwner = owner) { StatementViewModel(deps.accountApi) }
+        val statement by statementViewModel.state.collectAsStateWithLifecycle()
+        EntryDetail(entry = statement.items.firstOrNull { it.id == id }, loaded = statement.loaded)
+    }
 }
 
 /**

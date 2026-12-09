@@ -162,17 +162,179 @@ class StatementViewModelTest {
         }
 
     @Test
-    fun invertedPeriodIsDecidedByTheApi() =
+    fun invertedPeriodTypedIsRejectedOnTheScreenWithoutCallingTheApi() =
         runTest {
-            // A regra do período (FR-039) fica só no domínio: a tela envia e mostra a recusa.
-            api.statementResult = apiError(ErrorCode.INVALID_PERIOD)
-            viewModel.onFromChange("31/12/2026")
+            // Verificação local prevista na spec do iOS (D-8), com a mensagem da 001.
+            viewModel.onFromChange("08/12/2026")
             viewModel.onToChange("01/12/2026")
 
             viewModel.applyFilter()
 
-            assertEquals(listOf(StatementCall("2026-12-31", "2026-12-01", 0, 20)), api.statementCalls)
-            assertEquals(ErrorCode.INVALID_PERIOD.message, viewModel.state.value.error)
+            assertEquals(emptyList(), api.statementCalls)
+            val state = viewModel.state.value
+            assertEquals(ErrorCode.INVALID_PERIOD.message, state.error)
+            assertFalse(state.loading)
+            assertEquals("Últimos 90 dias", state.periodDescription)
+        }
+
+    @Test
+    fun invertedPeriodFromThePickerIsRejectedWithoutCallingTheApi() =
+        runTest {
+            viewModel.refresh()
+            val calls = api.statementCalls.size
+
+            viewModel.setPeriod("2026-12-08", "2026-12-01")
+
+            assertEquals(calls, api.statementCalls.size)
+            val state = viewModel.state.value
+            assertEquals(ErrorCode.INVALID_PERIOD.message, state.error)
+            assertEquals(4, state.items.size)
+            assertEquals("Últimos 90 dias", state.periodDescription)
+        }
+
+    @Test
+    fun sameDayIsAValidPeriod() =
+        runTest {
+            viewModel.setPeriod("2026-12-08", "2026-12-08")
+
+            assertEquals(listOf(StatementCall("2026-12-08", "2026-12-08", 0, 20)), api.statementCalls)
+            assertNull(viewModel.state.value.error)
+        }
+
+    @Test
+    fun periodFromThePickerRequestsTheFirstPageAndFillsTheTypedDates() =
+        runTest {
+            viewModel.refresh()
+            api.statementResult = ApiResult.Success(FakeAccountApi.statement.copy(page = 1))
+            viewModel.appendNextPage()
+
+            api.statementResult = ApiResult.Success(FakeAccountApi.statement)
+            viewModel.setPeriod("2026-08-09", "2026-12-07")
+
+            assertEquals(StatementCall("2026-08-09", "2026-12-07", 0, 20), api.statementCalls.last())
+            val state = viewModel.state.value
+            assertEquals("De 09/08/2026 até 07/12/2026", state.periodDescription)
+            assertEquals("09/08/2026", state.fromInput)
+            assertEquals("07/12/2026", state.toInput)
+            assertEquals(4, state.items.size)
+
+            viewModel.setPeriod(null, null)
+            assertEquals(StatementCall(null, null, 0, 20), api.statementCalls.last())
+            assertEquals("Últimos 90 dias", viewModel.state.value.periodDescription)
+            assertEquals("", viewModel.state.value.fromInput)
+        }
+
+    @Test
+    fun appendNextPageAddsTheNextPageAfterTheCurrentItems() =
+        runTest {
+            viewModel.setPeriod("2026-01-01", null)
+            api.statementResult =
+                ApiResult.Success(
+                    FakeAccountApi.statement.copy(
+                        items = listOf(FakeAccountApi.depositEntry.copy(id = "e0")),
+                        page = 1,
+                        totalItems = 45,
+                    ),
+                )
+
+            viewModel.appendNextPage()
+
+            assertEquals(StatementCall("2026-01-01", null, 1, 20), api.statementCalls.last())
+            val state = viewModel.state.value
+            assertEquals(listOf("e5", "e4", "e2", "e1", "e0"), state.items.map { it.id })
+            assertEquals(1, state.page)
+            assertEquals(3, state.totalPages)
+            assertEquals(45, state.totalItems)
+            assertTrue(state.hasNext)
+        }
+
+    @Test
+    fun appendNextPageDoesNotRepeatItemsAlreadyShown() =
+        runTest {
+            viewModel.refresh()
+            // Uma movimentação nova empurra a última da página 0 para a página 1.
+            api.statementResult =
+                ApiResult.Success(
+                    FakeAccountApi.statement.copy(
+                        items = listOf(FakeAccountApi.depositEntry, FakeAccountApi.depositEntry.copy(id = "e0")),
+                        page = 1,
+                    ),
+                )
+
+            viewModel.appendNextPage()
+
+            assertEquals(
+                listOf("e5", "e4", "e2", "e1", "e0"),
+                viewModel.state.value.items
+                    .map { it.id },
+            )
+        }
+
+    @Test
+    fun appendNextPageDoesNothingOnTheLastPage() =
+        runTest {
+            api.statementResult = ApiResult.Success(FakeAccountApi.statement.copy(page = 2))
+            viewModel.refresh()
+            val calls = api.statementCalls.size
+
+            viewModel.appendNextPage()
+
+            assertEquals(calls, api.statementCalls.size)
+            assertEquals(4, viewModel.state.value.items.size)
+        }
+
+    @Test
+    fun appendNextPageDoesNothingWhileLoading() =
+        runTest {
+            viewModel.refresh()
+            assertFalse(viewModel.state.value.appending)
+            api.gate = CompletableDeferred()
+            viewModel.appendNextPage()
+            assertTrue(viewModel.state.value.appending)
+
+            viewModel.appendNextPage()
+
+            assertEquals(2, api.statementCalls.size)
+            api.gate!!.complete(Unit)
+            assertFalse(viewModel.state.value.appending)
+        }
+
+    @Test
+    fun appendNextPageFailureKeepsTheItemsAlreadyShown() =
+        runTest {
+            viewModel.refresh()
+            api.statementResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+
+            viewModel.appendNextPage()
+
+            val state = viewModel.state.value
+            assertEquals(UiMessages.NETWORK_FAILURE, state.error)
+            assertEquals(4, state.items.size)
+            assertEquals(0, state.page)
+        }
+
+    @Test
+    fun refreshFromStartReloadsTheFirstPageReplacingTheAppendedItems() =
+        runTest {
+            viewModel.setPeriod("2026-01-01", null)
+            api.statementResult =
+                ApiResult.Success(
+                    FakeAccountApi.statement.copy(
+                        items = listOf(FakeAccountApi.depositEntry.copy(id = "e0")),
+                        page = 1,
+                    ),
+                )
+            viewModel.appendNextPage()
+
+            api.statementResult = ApiResult.Success(FakeAccountApi.statement)
+            viewModel.refreshFromStart()
+
+            assertEquals(StatementCall("2026-01-01", null, 0, 20), api.statementCalls.last())
+            assertEquals(
+                listOf("e5", "e4", "e2", "e1"),
+                viewModel.state.value.items
+                    .map { it.id },
+            )
         }
 
     @Test

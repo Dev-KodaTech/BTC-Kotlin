@@ -23,8 +23,10 @@ import com.bitcoins.shared.contracts.CustomerResponse
 import com.bitcoins.shared.contracts.DailyVolumeResponse
 import com.bitcoins.shared.contracts.DepositResponse
 import com.bitcoins.shared.contracts.InvestmentResponse
+import com.bitcoins.shared.contracts.LedgerEntryResponse
 import com.bitcoins.shared.contracts.LoginRequest
 import com.bitcoins.shared.contracts.LoginResponse
+import com.bitcoins.shared.contracts.MovementType
 import com.bitcoins.shared.contracts.PositionResponse
 import com.bitcoins.shared.contracts.PurchaseResponse
 import com.bitcoins.shared.contracts.QuoteHistoryResponse
@@ -44,9 +46,37 @@ import kotlin.time.Instant
 // operação registra a chave `Idempotency-Key` recebida; `hold` segura a próxima resposta até ser
 // completado, para ver a tela durante o envio; `nextFailure` responde uma vez com a falha dada.
 
-/** Saldo em centavos compartilhado entre a conta e a negociação, como no backend. */
+/**
+ * Saldo em centavos e movimentações compartilhados entre a conta e a negociação, como no backend.
+ * [entries] fica na ordem em que as operações aconteceram; o extrato as devolve da mais recente
+ * para a mais antiga.
+ */
 class FakeLedger {
     var balanceCents: Long = 0
+    val entries = mutableListOf<LedgerEntryResponse>()
+
+    fun record(
+        type: MovementType,
+        operationId: String,
+        brlAmount: String,
+        btcQuantity: String? = null,
+        price: String? = null,
+        investmentId: String? = null,
+        sourceInvestmentId: String? = null,
+    ) {
+        entries +=
+            LedgerEntryResponse(
+                id = "e-${entries.size + 1}",
+                type = type,
+                occurredAt = OCCURRED_AT,
+                operationId = operationId,
+                brlAmount = brlAmount,
+                btcQuantity = btcQuantity,
+                price = price,
+                investmentId = investmentId,
+                sourceInvestmentId = sourceInvestmentId,
+            )
+    }
 
     fun balance(): String = reais(balanceCents)
 
@@ -124,6 +154,7 @@ class FakeAccountApi(
         val response =
             executed.getOrPut(idempotencyKey) {
                 ledger.add(request.amount.orEmpty())
+                ledger.record(MovementType.DEPOSIT, "op-$idempotencyKey", request.amount.orEmpty())
                 DepositResponse(
                     operationId = "op-$idempotencyKey",
                     amount = request.amount.orEmpty(),
@@ -139,7 +170,12 @@ class FakeAccountApi(
         to: String?,
         page: Int,
         size: Int,
-    ): ApiResult<StatementResponse> = ApiResult.Success(StatementResponse(emptyList(), page, size, 0, 0))
+    ): ApiResult<StatementResponse> {
+        val entries = ledger.entries.reversed()
+        val pageItems = entries.drop(page * size).take(size)
+        val totalPages = (entries.size + size - 1) / size
+        return ApiResult.Success(StatementResponse(pageItems, page, size, entries.size.toLong(), totalPages))
+    }
 }
 
 class FakeQuotationApi : QuotationApi {
@@ -180,6 +216,14 @@ class FakeTradingApi(
         val response =
             executed.getOrPut(idempotencyKey) {
                 ledger.subtract(request.amount.orEmpty())
+                ledger.record(
+                    MovementType.PURCHASE,
+                    "op-$idempotencyKey",
+                    request.amount.orEmpty(),
+                    btcQuantity = PURCHASED_BTC,
+                    price = QUOTE.sellPrice,
+                    investmentId = "inv-$idempotencyKey",
+                )
                 investments +=
                     InvestmentResponse(
                         id = "inv-$idempotencyKey",
@@ -215,6 +259,23 @@ class FakeTradingApi(
             executedSales.getOrPut(idempotencyKey) {
                 val source = investments.removeFirstOrNull() ?: return ApiResult.UnexpectedResponse(NO_POSITION)
                 ledger.add(request.amount.orEmpty())
+                ledger.record(
+                    MovementType.REDEMPTION,
+                    "op-$idempotencyKey",
+                    request.amount.orEmpty(),
+                    btcQuantity = SOLD_BTC,
+                    price = QUOTE.buyPrice,
+                    investmentId = source.id,
+                )
+                ledger.record(
+                    MovementType.REINVESTMENT,
+                    "op-$idempotencyKey",
+                    REINVESTED_AMOUNT,
+                    btcQuantity = REINVESTED_BTC,
+                    price = source.purchasePrice,
+                    investmentId = "inv-r-$idempotencyKey",
+                    sourceInvestmentId = source.id,
+                )
                 val reinvestment =
                     ReinvestmentResponse(
                         investmentId = "inv-r-$idempotencyKey",
