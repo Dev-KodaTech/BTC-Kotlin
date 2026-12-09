@@ -1,5 +1,6 @@
 package com.bitcoins.frontend.iosui.common
 
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -26,6 +28,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -37,12 +41,12 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import com.bitcoins.frontend.core.components.ErrorNotice
 import com.bitcoins.frontend.core.components.PrimaryButton
 import com.bitcoins.frontend.core.theme.MinTouchTarget
+import com.bitcoins.frontend.state.AmountEntry
 import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.OperationOutcome
 import com.bitcoins.frontend.state.ScreenInput
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.platform.Connectivity
-import com.bitcoins.shared.formatting.BrFormat
 
 /** O que a tela de operação mostra do seu ViewModel (depósito, compra ou venda). */
 data class OperationForm(
@@ -97,15 +101,17 @@ fun OperationScaffold(
     var requiresNetwork by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(online) { if (online) requiresNetwork = false }
     FollowSubmission(form, callbacks)
-
+    // O teclado decimal do iOS não tem tecla de concluir: Avançar o fecha antes da folha.
+    val focusManager = LocalFocusManager.current
     val advance = {
+        focusManager.clearFocus()
         when (val input = BrInput.amount(form.amount)) {
             is ScreenInput.Invalid -> {
                 localAmountError = input.message
             }
 
             is ScreenInput.Valid -> {
-                if (online) sheetAmount = BrFormat.reais(input.neutral.orEmpty()) else requiresNetwork = true
+                if (online) sheetAmount = AmountEntry.display(input.neutral.orEmpty()) else requiresNetwork = true
             }
         }
     }
@@ -187,10 +193,15 @@ private fun OperationLayout(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val focusManager = LocalFocusManager.current
     Column(
         modifier =
             modifier
                 .fillMaxSize()
+                // A área encolhe acima do teclado e rola até Avançar (a tela não sobe inteira: ios-app).
+                .imePadding()
+                // Tocar fora do campo fecha o teclado decimal, que não tem tecla de concluir.
+                .pointerInput(focusManager) { detectTapGestures { focusManager.clearFocus() } }
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -216,12 +227,19 @@ private fun UnconfirmedActions(
     onCheckStatement: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val focusManager = LocalFocusManager.current
     FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PrimaryButton(text = RETRY, onClick = onRetry)
+        PrimaryButton(
+            text = RETRY,
+            onClick = {
+                focusManager.clearFocus()
+                onRetry()
+            },
+        )
         OutlinedButton(onClick = onCheckStatement, modifier = Modifier.heightIn(min = MinTouchTarget)) {
             Text(CHECK_STATEMENT)
         }

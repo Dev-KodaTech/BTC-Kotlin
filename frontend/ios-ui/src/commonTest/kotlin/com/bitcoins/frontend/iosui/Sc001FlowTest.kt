@@ -7,19 +7,24 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.runComposeUiTest
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.iosui.common.AMOUNT_FIELD_TAG
 import com.bitcoins.frontend.iosui.common.RETRY
+import com.bitcoins.frontend.state.AmountEntry
 import com.bitcoins.shared.contracts.AmountRequest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.fail
 
 /**
  * Fluxo de valor do SC-001 em nível de tela (research.md R-07), primeira parte (US1 e US2): cadastro
@@ -81,8 +86,14 @@ class Sc001FlowTest {
         onNodeWithTag(AMOUNT_FIELD_TAG).performTextInput(typed)
         onNodeWithText("Avançar").performClick()
         waitForIdle()
-        val amount = if (typed == "1000") "R$ 1.000,00" else "R$ $typed,00"
-        onNodeWithText("$verb $amount").assertIsDisplayed()
+        val title = "$verb ${AmountEntry.display(typed)}"
+        // Se a folha não abrir, a falha mostra a tela inteira (todas as raízes, a folha é um popup).
+        if (onAllNodesWithText(title).fetchSemanticsNodes().isEmpty()) {
+            val roots = onAllNodes(isRoot())
+            val screen = roots.fetchSemanticsNodes().indices.joinToString("\n") { roots[it].printToString() }
+            fail("Folha de confirmação sem '$title'. Tela:\n$screen")
+        }
+        onNodeWithText(title).assertIsDisplayed()
         onNodeWithText("Confirmar").performClick()
         waitForIdle()
     }
