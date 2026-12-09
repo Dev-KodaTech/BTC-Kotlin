@@ -2,6 +2,7 @@ package com.bitcoins.frontend.iosui.account
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,8 +31,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -44,8 +47,10 @@ import com.bitcoins.frontend.iosui.common.BitcoinText
 import com.bitcoins.frontend.iosui.common.CardTitle
 import com.bitcoins.frontend.iosui.common.CurrencyText
 import com.bitcoins.frontend.iosui.common.DateTimeText
+import com.bitcoins.frontend.iosui.common.FreshnessNotice
 import com.bitcoins.frontend.iosui.common.RefreshOnTriggers
 import com.bitcoins.frontend.iosui.common.ValueLine
+import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.StatementItem
 import com.bitcoins.frontend.state.account.StatementUiState
 import com.bitcoins.frontend.state.account.StatementViewModel
@@ -72,7 +77,13 @@ fun StatementScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var choosingPeriod by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(viewModel) { if (!viewModel.state.value.loaded) viewModel.refreshFromStart() }
+    // A lista pode começar pela cópia local (modo somente leitura): a primeira exibição lê da API mesmo
+    // assim; ao voltar do detalhe, só relê se nada foi lido.
+    var read by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(viewModel) {
+        if (!read || !viewModel.state.value.loaded) viewModel.refreshFromStart()
+        read = true
+    }
     RefreshOnTriggers(refreshTriggers, viewModel::refreshFromStart)
     val listState = rememberLazyListState()
     AppendNearTheEnd(listState, state, viewModel::appendNextPage)
@@ -150,7 +161,10 @@ private fun StatementList(
             Text("Extrato", style = MaterialTheme.typography.headlineMedium, modifier = content.semantics { heading() })
         }
         item(key = "period") { PeriodCard(state, actions.onChoosePeriod, content) }
-        state.error?.let { error -> item(key = "error") { ErrorNotice(error, modifier = content) } }
+        item(key = "freshness") { FreshnessNotice(state.freshness, content) }
+        UiMessages.errorBesides(state.error, state.freshness)?.let { error ->
+            item(key = "error") { ErrorNotice(error, modifier = content) }
+        }
         when {
             state.loading && !state.loaded -> {
                 item(key = "loading") { LoadingState(content) }
@@ -220,6 +234,18 @@ private fun ListFooter(
     when {
         state.appending -> {
             LoadingState(modifier)
+        }
+
+        // Sem rede: as páginas lidas ficam, a seguinte espera a rede; "Carregar mais" tenta de novo.
+        state.nextPageUnavailable -> {
+            Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    UiMessages.NEXT_PAGE_UNAVAILABLE,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+                TextButton(onClick = onLoadMore, modifier = Modifier.heightIn(min = MinTouchTarget)) { Text(LOAD_MORE) }
+            }
         }
 
         state.hasNext -> {

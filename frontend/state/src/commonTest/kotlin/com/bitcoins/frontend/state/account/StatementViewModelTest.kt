@@ -5,6 +5,10 @@ import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.cache.Freshness
+import com.bitcoins.frontend.state.cache.StaleCause
+import com.bitcoins.frontend.state.cache.TestCache
+import com.bitcoins.frontend.state.cache.TestCache.Companion.FETCHED_AT
 import com.bitcoins.frontend.state.identity.apiError
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
@@ -28,12 +32,13 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class StatementViewModelTest {
     private val api = FakeAccountApi()
+    private val clock = TestCache()
     private lateinit var viewModel: StatementViewModel
 
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = StatementViewModel(api)
+        viewModel = StatementViewModel(api, clock.cache)
     }
 
     @AfterTest
@@ -540,4 +545,158 @@ class StatementViewModelTest {
             assertEquals(4, state.items.size)
             assertEquals(0, state.page)
         }
+
+    // Modo somente leitura (specs/002-ios-app data-model.md §2.2 "Páginas do extrato", §2.3; US5).
+
+    @Test
+    fun everyPageIsStoredUnderItsPeriodAndNumber() =
+        runTest {
+            viewModel.setPeriod("2026-01-01", null)
+            api.statementResult = ApiResult.Success(secondPage)
+
+            viewModel.appendNextPage()
+
+            assertEquals(
+                FakeAccountApi.statement,
+                clock.cache
+                    .statement("2026-01-01", null, 0)
+                    .get()
+                    ?.value,
+            )
+            assertEquals(
+                secondPage,
+                clock.cache
+                    .statement("2026-01-01", null, 1)
+                    .get()
+                    ?.value,
+            )
+            assertNull(clock.cache.statement(null, null, 0).get())
+            assertEquals(Freshness.Fresh, viewModel.state.value.freshness)
+        }
+
+    @Test
+    fun offlineWhileScrollingKeepsThePagesShownAndTheNextOneWaitsForTheNetwork() =
+        runTest {
+            viewModel.refresh()
+            api.statementResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+
+            viewModel.appendNextPage()
+
+            val state = viewModel.state.value
+            assertEquals(4, state.items.size)
+            assertEquals(0, state.page)
+            assertTrue(state.nextPageUnavailable)
+            assertEquals(Freshness.Stale(FETCHED_AT, StaleCause.OFFLINE), state.freshness)
+            assertEquals("Próxima página indisponível até a rede voltar.", UiMessages.NEXT_PAGE_UNAVAILABLE)
+        }
+
+    @Test
+    fun whenTheNetworkReturnsTheNextPageIsAvailableAgain() =
+        runTest {
+            viewModel.refresh()
+            api.statementResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+            viewModel.appendNextPage()
+            api.statementResult = ApiResult.Success(secondPage)
+
+            viewModel.appendNextPage()
+
+            val state = viewModel.state.value
+            assertFalse(state.nextPageUnavailable)
+            assertEquals(Freshness.Fresh, state.freshness)
+            assertEquals(listOf("e5", "e4", "e2", "e1", "e0"), state.items.map { it.id })
+        }
+
+    @Test
+    fun refreshOfflineKeepsTheListMarkedStale() =
+        runTest {
+            viewModel.refresh()
+            api.statementResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+
+            viewModel.refresh()
+
+            assertEquals(4, viewModel.state.value.items.size)
+            assertEquals(
+                Freshness.Stale(FETCHED_AT, StaleCause.PLATFORM_UNAVAILABLE),
+                viewModel.state.value.freshness,
+            )
+        }
+
+    @Test
+    fun aNewPeriodWithoutCacheIsUnavailable() =
+        runTest {
+            viewModel.refresh()
+            api.statementResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+
+            viewModel.setPeriod("2026-11-01", "2026-11-30")
+
+            val state = viewModel.state.value
+            assertEquals(Freshness.Unavailable(StaleCause.OFFLINE), state.freshness)
+            assertEquals(StatementPeriodFilter("2026-11-01", "2026-11-30"), state.applied)
+            assertTrue(state.items.isEmpty())
+            assertFalse(state.loaded)
+        }
+
+    @Test
+    fun aPeriodSeenBeforeComesFromTheCacheWhenOffline() =
+        runTest {
+            viewModel.setPeriod("2026-11-01", "2026-11-30")
+            viewModel.clearFilter()
+            api.statementResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+
+            viewModel.setPeriod("2026-11-01", "2026-11-30")
+
+            val state = viewModel.state.value
+            assertEquals(StatementPeriodFilter("2026-11-01", "2026-11-30"), state.applied)
+            assertEquals(4, state.items.size)
+            assertEquals(Freshness.Stale(FETCHED_AT, StaleCause.OFFLINE), state.freshness)
+        }
+
+    @Test
+    fun aNewViewModelStartsWithTheCachedFirstPageOfTheDefaultPeriod() =
+        runTest {
+            viewModel.refresh()
+            api.statementResult = ApiResult.Success(secondPage)
+            viewModel.appendNextPage()
+
+            val again = StatementViewModel(api, clock.cache)
+
+            // Só a primeira página: a web, que troca de página, continua começando pela primeira.
+            val state = again.state.value
+            assertTrue(state.loaded)
+            assertEquals(listOf("e5", "e4", "e2", "e1"), state.items.map { it.id })
+            assertEquals(0, state.page)
+            assertEquals(3, state.totalPages)
+        }
+
+    @Test
+    fun offlineTheNextPageAlreadyReadComesFromTheCache() =
+        runTest {
+            viewModel.refresh()
+            api.statementResult = ApiResult.Success(secondPage)
+            viewModel.appendNextPage()
+            api.statementResult = ApiResult.Success(FakeAccountApi.statement)
+            viewModel.refreshFromStart()
+            api.statementResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+
+            viewModel.appendNextPage()
+
+            val state = viewModel.state.value
+            assertEquals(listOf("e5", "e4", "e2", "e1", "e0"), state.items.map { it.id })
+            assertFalse(state.nextPageUnavailable)
+            assertEquals(Freshness.Stale(FETCHED_AT, StaleCause.OFFLINE), state.freshness)
+        }
+
+    @Test
+    fun anApiRefusalNeverStoresAPage() =
+        runTest {
+            api.statementResult = apiError(ErrorCode.INVALID_PERIOD)
+
+            viewModel.refresh()
+
+            assertNull(clock.cache.statement(null, null, 0).get())
+            assertEquals(Freshness.Fresh, viewModel.state.value.freshness)
+        }
+
+    private val secondPage =
+        FakeAccountApi.statement.copy(items = listOf(FakeAccountApi.depositEntry.copy(id = "e0")), page = 1)
 }

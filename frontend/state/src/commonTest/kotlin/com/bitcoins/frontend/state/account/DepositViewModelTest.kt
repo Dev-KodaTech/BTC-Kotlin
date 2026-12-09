@@ -5,12 +5,14 @@ import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.OperationOutcome
 import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.cache.TestCache
 import com.bitcoins.frontend.state.identity.MemorySessionStorage
 import com.bitcoins.frontend.state.identity.apiError
 import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
+import com.bitcoins.shared.contracts.BalanceResponse
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -32,12 +34,13 @@ class DepositViewModelTest {
     private val storage = MemorySessionStorage()
     private var customer: String? = "ana@exemplo.com"
     private val pending = PendingRequests(storage, { customer }) { "chave-${generatedKeys++}" }
+    private val clock = TestCache()
     private lateinit var viewModel: DepositViewModel
 
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = DepositViewModel(api, pending)
+        viewModel = DepositViewModel(api, pending, clock.cache)
     }
 
     @AfterTest
@@ -355,12 +358,21 @@ class DepositViewModelTest {
             viewModel.submit()
 
             // Nova tela (voltar ao início, recarregar a página): outro ViewModel, o mesmo armazenamento da sessão.
-            val again = DepositViewModel(api, PendingRequests(storage, { customer }) { "chave-${generatedKeys++}" })
+            val again =
+                DepositViewModel(
+                    api,
+                    PendingRequests(storage, { customer }) { "chave-${generatedKeys++}" },
+                    clock.cache,
+                )
             again.onAmountChange("100")
             api.depositResult = ApiResult.Success(FakeAccountApi.deposit)
             again.submit()
             val afterSuccess =
-                DepositViewModel(api, PendingRequests(storage, { customer }) { "chave-${generatedKeys++}" })
+                DepositViewModel(
+                    api,
+                    PendingRequests(storage, { customer }) { "chave-${generatedKeys++}" },
+                    clock.cache,
+                )
             afterSuccess.onAmountChange("100")
             afterSuccess.submit()
 
@@ -378,13 +390,13 @@ class DepositViewModelTest {
             viewModel.submit()
 
             customer = "bruno@exemplo.com"
-            val bruno = DepositViewModel(api, pending)
+            val bruno = DepositViewModel(api, pending, clock.cache)
             bruno.onAmountChange("100")
             api.depositResult = ApiResult.Success(FakeAccountApi.deposit)
             bruno.submit()
 
             customer = "ana@exemplo.com"
-            val ana = DepositViewModel(api, pending)
+            val ana = DepositViewModel(api, pending, clock.cache)
             ana.onAmountChange("100")
             ana.submit()
 
@@ -491,4 +503,69 @@ class DepositViewModelTest {
             apiError(ErrorCode.SERVICE_UNAVAILABLE),
             apiError(ErrorCode.INTERNAL_ERROR),
         )
+
+    // Cópia local para leitura (specs/002-ios-app data-model.md §2.2; US5).
+
+    @Test
+    fun theBalanceReadIsStoredForReadOnlyMode() =
+        runTest {
+            viewModel.refresh()
+
+            assertEquals(
+                BalanceResponse("1234.56"),
+                clock.cache.balance
+                    .get()
+                    ?.value,
+            )
+        }
+
+    @Test
+    fun aConfirmedDepositStoresTheNewBalance() =
+        runTest {
+            viewModel.onAmountChange("1000")
+
+            viewModel.submit()
+
+            assertEquals(
+                BalanceResponse(FakeAccountApi.deposit.balance),
+                clock.cache.balance
+                    .get()
+                    ?.value,
+            )
+        }
+
+    @Test
+    fun theDepositNeverReadsTheCache() =
+        runTest {
+            clock.cache.balance.put(BalanceResponse("9999.00"))
+            val fresh = DepositViewModel(api, pending, clock.cache)
+            assertNull(fresh.state.value.balance)
+            api.depositResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+            fresh.onAmountChange("100")
+
+            fresh.submit()
+
+            // Sem resposta da API, o depósito fica "não confirmado"; nada vem do cache.
+            assertEquals(OperationOutcome.UNCONFIRMED, fresh.state.value.outcome)
+            assertEquals(DepositViewModel.UNCONFIRMED, fresh.state.value.error)
+            assertNull(fresh.state.value.confirmation)
+            assertNull(fresh.state.value.balance)
+            assertEquals(
+                BalanceResponse("9999.00"),
+                clock.cache.balance
+                    .get()
+                    ?.value,
+            )
+        }
+
+    @Test
+    fun aRefusedDepositStoresNothing() =
+        runTest {
+            api.depositResult = apiError(ErrorCode.OPERATION_IN_PROGRESS)
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+
+            assertNull(clock.cache.balance.get())
+        }
 }

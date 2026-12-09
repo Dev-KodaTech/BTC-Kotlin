@@ -6,6 +6,7 @@ import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.OperationOutcome
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.FakeAccountApi
+import com.bitcoins.frontend.state.cache.TestCache
 import com.bitcoins.frontend.state.home.FakeQuotationApi
 import com.bitcoins.frontend.state.home.QuoteUiState
 import com.bitcoins.frontend.state.identity.MemorySessionStorage
@@ -14,6 +15,7 @@ import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
+import com.bitcoins.shared.contracts.BalanceResponse
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -37,12 +39,13 @@ class SaleViewModelTest {
     private val storage = MemorySessionStorage()
     private var customer: String? = "ana@exemplo.com"
     private val pending = PendingRequests(storage, { customer }) { "chave-${generatedKeys++}" }
+    private val clock = TestCache()
     private lateinit var viewModel: SaleViewModel
 
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = SaleViewModel(trading, accounts, quotes, pending)
+        viewModel = SaleViewModel(trading, accounts, quotes, pending, clock.cache)
     }
 
     @AfterTest
@@ -301,6 +304,7 @@ class SaleViewModelTest {
                     accounts,
                     quotes,
                     PendingRequests(storage, { customer }) { "chave-${generatedKeys++}" },
+                    clock.cache,
                 )
             again.onAmountChange("100,00")
             trading.saleResult = ApiResult.Success(FakeTradingApi.sale)
@@ -320,13 +324,13 @@ class SaleViewModelTest {
             viewModel.submit()
 
             customer = "bruno@exemplo.com"
-            val bruno = SaleViewModel(trading, accounts, quotes, pending)
+            val bruno = SaleViewModel(trading, accounts, quotes, pending, clock.cache)
             bruno.onAmountChange("100")
             trading.saleResult = ApiResult.Success(FakeTradingApi.sale)
             bruno.submit()
 
             customer = "ana@exemplo.com"
-            val ana = SaleViewModel(trading, accounts, quotes, pending)
+            val ana = SaleViewModel(trading, accounts, quotes, pending, clock.cache)
             ana.onAmountChange("100")
             ana.submit()
 
@@ -513,4 +517,75 @@ class SaleViewModelTest {
             apiError(ErrorCode.SERVICE_UNAVAILABLE),
             apiError(ErrorCode.INTERNAL_ERROR),
         )
+
+    // Cópia local para leitura (specs/002-ios-app data-model.md §2.2; US5).
+
+    @Test
+    fun theBalanceAndQuoteReadAreStoredForReadOnlyMode() =
+        runTest {
+            viewModel.refresh()
+
+            assertEquals(
+                BalanceResponse("1234.56"),
+                clock.cache.balance
+                    .get()
+                    ?.value,
+            )
+            assertEquals(
+                FakeQuotationApi.fresh,
+                clock.cache.quote
+                    .get()
+                    ?.value,
+            )
+        }
+
+    @Test
+    fun aConfirmedOperationStoresTheNewBalance() =
+        runTest {
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+
+            assertEquals(
+                BalanceResponse(FakeTradingApi.sale.balance),
+                clock.cache.balance
+                    .get()
+                    ?.value,
+            )
+        }
+
+    @Test
+    fun theOperationNeverReadsTheCache() =
+        runTest {
+            clock.cache.balance.put(BalanceResponse("9999.00"))
+            clock.cache.quote.put(FakeQuotationApi.fresh)
+            val fresh = SaleViewModel(trading, accounts, quotes, pending, clock.cache)
+            assertNull(fresh.state.value.balance)
+            assertEquals(QuoteUiState.Loading, fresh.state.value.quote)
+            trading.saleResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+            fresh.onAmountChange("100")
+
+            fresh.submit()
+
+            // Sem resposta da API, a operação fica "não confirmada"; nada vem do cache.
+            assertEquals(OperationOutcome.UNCONFIRMED, fresh.state.value.outcome)
+            assertEquals(SaleViewModel.UNCONFIRMED, fresh.state.value.error)
+            assertNull(fresh.state.value.confirmation)
+            assertNull(fresh.state.value.balance)
+        }
+
+    @Test
+    fun aRefusedOperationAndAFailedReadStoreNothing() =
+        runTest {
+            accounts.balanceResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+            quotes.result = apiError(ErrorCode.QUOTE_UNAVAILABLE)
+            viewModel.refresh()
+            trading.saleResult = apiError(ErrorCode.QUOTE_UNAVAILABLE)
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+
+            assertNull(clock.cache.balance.get())
+            assertNull(clock.cache.quote.get())
+        }
 }

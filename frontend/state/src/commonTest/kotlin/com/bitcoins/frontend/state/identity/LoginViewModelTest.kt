@@ -19,6 +19,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -182,5 +183,23 @@ class LoginViewModelTest {
             api.loginResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.submit()
             assertEquals(UiMessages.NETWORK_FAILURE, viewModel.state.value.error)
+        }
+
+    @Test
+    fun theCauseOfTheNetworkFailureIsShown() =
+        runTest {
+            // FR-024: "sem rede no aparelho" × "plataforma indisponível", também no login.
+            api.loginResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+            fill()
+            viewModel.submit()
+            assertEquals("Sem rede no aparelho.", viewModel.state.value.error)
+
+            api.loginResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+            viewModel.submit()
+            assertEquals(UiMessages.NETWORK_FAILURE, viewModel.state.value.error)
+            assertTrue(
+                viewModel.state.value.error!!
+                    .startsWith(UiMessages.PLATFORM_UNAVAILABLE),
+            )
         }
 }

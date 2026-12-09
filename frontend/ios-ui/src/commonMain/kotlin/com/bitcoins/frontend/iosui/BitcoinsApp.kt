@@ -23,6 +23,7 @@ import androidx.navigation.toRoute
 import com.bitcoins.frontend.iosui.account.DepositScreen
 import com.bitcoins.frontend.iosui.account.EntryDetail
 import com.bitcoins.frontend.iosui.account.StatementScreen
+import com.bitcoins.frontend.iosui.common.ExitGuard
 import com.bitcoins.frontend.iosui.common.OperationCallbacks
 import com.bitcoins.frontend.iosui.home.HomeActions
 import com.bitcoins.frontend.iosui.home.HomeScreen
@@ -64,6 +65,19 @@ fun BitcoinsApp(
     val backStackEntry by navController.currentBackStackEntryAsState()
     // Espelho do `submitting` da tela de operação visível: desabilita a troca de aba (FR-026a).
     var operationInFlight by rememberSaveable { mutableStateOf(false) }
+    // Operação sem resposta conclusiva na tela: voltar pergunta antes de sair (FR-026).
+    val exitGuard = remember { ExitGuard() }
+    val operationCallbacks =
+        remember(navController) {
+            OperationCallbacks(
+                onInFlightChange = { operationInFlight = it },
+                // A navegação guiada pela sessão leva ao login com o aviso; a tela de operação não navega.
+                onSessionExpired = { deps.sessionStore.expire(notice = UiMessages.EXPIRED_WITH_PENDING_OPERATION) },
+                onCheckStatement = { navController.openTab(Tab.STATEMENT) },
+                exitGuard = exitGuard,
+                onExit = { navController.popBackStack() },
+            )
+        }
     FollowSession(session, navController)
 
     TabsShell(
@@ -71,12 +85,12 @@ fun BitcoinsApp(
         customerName = (session as? SessionState.Active)?.customerName.orEmpty(),
         operationInFlight = operationInFlight,
         onSelectTab = navController::openTab,
-        onBack = { navController.popBackStack() },
+        onBack = { exitGuard.onBack { navController.popBackStack() } },
         modifier = modifier,
     ) {
         NavHost(navController = navController, startDestination = Login()) {
             anonymousArea(deps, navController)
-            customerArea(deps, navController) { operationInFlight = it }
+            customerArea(deps, navController, operationCallbacks)
         }
     }
 }
@@ -115,18 +129,19 @@ private fun NavGraphBuilder.anonymousArea(
 private fun NavGraphBuilder.customerArea(
     deps: IosUiDependencies,
     navController: NavHostController,
-    onInFlightChange: (Boolean) -> Unit,
+    operationCallbacks: OperationCallbacks,
 ) {
-    val operationCallbacks =
-        OperationCallbacks(
-            onInFlightChange = onInFlightChange,
-            // A navegação guiada pela sessão leva ao login com o aviso; a tela de operação não navega.
-            onSessionExpired = { deps.sessionStore.expire(notice = UiMessages.EXPIRED_WITH_PENDING_OPERATION) },
-            onCheckStatement = { navController.openTab(Tab.STATEMENT) },
-        )
     composable<HomeTab> {
         HomeScreen(
-            viewModel = viewModel { HomeViewModel(deps.accountApi, deps.quotationApi, deps.tradingApi) },
+            viewModel =
+                viewModel {
+                    HomeViewModel(
+                        deps.accountApi,
+                        deps.quotationApi,
+                        deps.tradingApi,
+                        deps.readCache,
+                    )
+                },
             refreshTriggers = deps.refreshTriggers,
             actions =
                 HomeActions(
@@ -140,7 +155,7 @@ private fun NavGraphBuilder.customerArea(
     // Operações empilhadas no Início (FR-006a); ao voltar, o Início é recomposto e atualiza o saldo.
     composable<Deposit> {
         DepositScreen(
-            viewModel = viewModel { DepositViewModel(deps.accountApi, deps.pendingRequests) },
+            viewModel = viewModel { DepositViewModel(deps.accountApi, deps.pendingRequests, deps.readCache) },
             connectivity = deps.connectivity,
             refreshTriggers = deps.refreshTriggers,
             callbacks = operationCallbacks,
@@ -150,7 +165,13 @@ private fun NavGraphBuilder.customerArea(
         PurchaseScreen(
             viewModel =
                 viewModel {
-                    PurchaseViewModel(deps.tradingApi, deps.accountApi, deps.quotationApi, deps.pendingRequests)
+                    PurchaseViewModel(
+                        deps.tradingApi,
+                        deps.accountApi,
+                        deps.quotationApi,
+                        deps.pendingRequests,
+                        deps.readCache,
+                    )
                 },
             connectivity = deps.connectivity,
             refreshTriggers = deps.refreshTriggers,
@@ -161,7 +182,7 @@ private fun NavGraphBuilder.customerArea(
     statementArea(deps, navController)
     composable<QuotesTab> {
         QuotesScreen(
-            viewModel = viewModel { QuoteHistoryViewModel(deps.quotationApi) },
+            viewModel = viewModel { QuoteHistoryViewModel(deps.quotationApi, deps.readCache) },
             refreshTriggers = deps.refreshTriggers,
         )
     }
@@ -178,7 +199,7 @@ private fun NavGraphBuilder.statementArea(
 ) {
     composable<StatementTab> { entry ->
         StatementScreen(
-            viewModel = viewModel(viewModelStoreOwner = entry) { StatementViewModel(deps.accountApi) },
+            viewModel = viewModel(viewModelStoreOwner = entry) { StatementViewModel(deps.accountApi, deps.readCache) },
             refreshTriggers = deps.refreshTriggers,
             onOpenEntry = { navController.navigate(EntryDetail(it)) },
         )
@@ -186,7 +207,8 @@ private fun NavGraphBuilder.statementArea(
     composable<EntryDetail> { entry ->
         val id = entry.toRoute<EntryDetail>().id
         val owner = remember(entry) { navController.getBackStackEntry<StatementTab>() }
-        val statementViewModel = viewModel(viewModelStoreOwner = owner) { StatementViewModel(deps.accountApi) }
+        val statementViewModel =
+            viewModel(viewModelStoreOwner = owner) { StatementViewModel(deps.accountApi, deps.readCache) }
         val statement by statementViewModel.state.collectAsStateWithLifecycle()
         EntryDetail(entry = statement.items.firstOrNull { it.id == id }, loaded = statement.loaded)
     }
@@ -232,7 +254,15 @@ private fun NavGraphBuilder.positionArea(
         val positionViewModel = positionViewModel(navController.positionEntry(entry), deps)
         val position by positionViewModel.state.collectAsStateWithLifecycle()
         val saleViewModel =
-            viewModel { SaleViewModel(deps.tradingApi, deps.accountApi, deps.quotationApi, deps.pendingRequests) }
+            viewModel {
+                SaleViewModel(
+                    deps.tradingApi,
+                    deps.accountApi,
+                    deps.quotationApi,
+                    deps.pendingRequests,
+                    deps.readCache,
+                )
+            }
         val sale by saleViewModel.state.collectAsStateWithLifecycle()
         // Venda confirmada: a posição (e o detalhe por baixo) passa a refletir a venda.
         LaunchedEffect(sale.outcome) { if (sale.outcome == OperationOutcome.CONFIRMED) positionViewModel.refresh() }
@@ -252,7 +282,7 @@ private fun NavGraphBuilder.positionArea(
 private fun positionViewModel(
     owner: NavBackStackEntry,
     deps: IosUiDependencies,
-): PositionViewModel = viewModel(viewModelStoreOwner = owner) { PositionViewModel(deps.tradingApi) }
+): PositionViewModel = viewModel(viewModelStoreOwner = owner) { PositionViewModel(deps.tradingApi, deps.readCache) }
 
 /** Entrada da aba Posição abaixo de [entry], que está empilhado nela. */
 @Composable

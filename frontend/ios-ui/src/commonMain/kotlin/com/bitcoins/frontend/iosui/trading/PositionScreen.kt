@@ -39,8 +39,10 @@ import com.bitcoins.frontend.iosui.common.BitcoinText
 import com.bitcoins.frontend.iosui.common.CardTitle
 import com.bitcoins.frontend.iosui.common.CurrencyText
 import com.bitcoins.frontend.iosui.common.DateTimeText
+import com.bitcoins.frontend.iosui.common.FreshnessNotice
 import com.bitcoins.frontend.iosui.common.RefreshOnTriggers
 import com.bitcoins.frontend.iosui.common.ValueLine
+import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.platform.RefreshReason
 import com.bitcoins.frontend.state.trading.PositionItem
 import com.bitcoins.frontend.state.trading.PositionTotals
@@ -96,7 +98,10 @@ private fun PositionList(
                 modifier = content.semantics { heading() },
             )
         }
-        state.error?.let { error -> item(key = "error") { ErrorNotice(error, modifier = content) } }
+        item(key = "freshness") { FreshnessNotice(state.freshness, content) }
+        UiMessages.errorBesides(state.error, state.freshness)?.let { error ->
+            item(key = "error") { ErrorNotice(error, modifier = content) }
+        }
         item(key = "valuation") { ValuationNotice(state.valuation, content) }
         when {
             state.loading && !state.loaded -> {

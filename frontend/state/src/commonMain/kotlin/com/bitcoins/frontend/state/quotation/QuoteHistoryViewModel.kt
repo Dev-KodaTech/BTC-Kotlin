@@ -5,6 +5,11 @@ import androidx.lifecycle.viewModelScope
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.QuotationApi
 import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.cache.Freshness
+import com.bitcoins.frontend.state.cache.ReadCache
+import com.bitcoins.frontend.state.cache.StaleCause
+import com.bitcoins.frontend.state.cache.freshnessAfterFailure
+import com.bitcoins.frontend.state.cache.staleCause
 import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.shared.contracts.QuoteHistoryPointResponse
 import com.bitcoins.shared.contracts.QuoteHistoryResponse
@@ -58,6 +63,7 @@ data class QuoteHistoryUiState(
     val items: List<QuoteHistoryItem> = emptyList(),
     val chart: QuoteChart = QuoteChart(),
     val error: String? = null,
+    val freshness: Freshness = Freshness.Fresh,
 ) {
     val empty: Boolean get() = loaded && items.isEmpty()
 
@@ -74,11 +80,23 @@ data class QuoteHistoryUiState(
 /**
  * Histórico de cotações (US9): pontos das últimas 24 horas em ordem cronológica, como a API os
  * devolve, para o gráfico e a tabela. As marcas ausentes não são preenchidas (FR-045, FR-046).
+ *
+ * O histórico lido é gravado em [cache] (chave `quoteHistory`); um novo ViewModel começa com ele e,
+ * em falha de transporte ou do servidor, a tela o mantém marcado como possivelmente defasado
+ * (specs/002-ios-app data-model.md §2.2 e §2.3).
  */
 class QuoteHistoryViewModel(
     private val api: QuotationApi,
+    private val cache: ReadCache,
 ) : ViewModel() {
-    private val mutableState = MutableStateFlow(QuoteHistoryUiState())
+    private val mutableState =
+        MutableStateFlow(
+            cache.quoteHistory
+                .get()
+                ?.value
+                ?.let { QuoteHistoryUiState().afterResponse(ApiResult.Success(it)) }
+                ?: QuoteHistoryUiState(),
+        )
     val state: StateFlow<QuoteHistoryUiState> = mutableState.asStateFlow()
 
     /** Só a resposta da última chamada atualiza a tela. */
@@ -90,36 +108,61 @@ class QuoteHistoryViewModel(
         mutableState.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
             val result = api.history()
-            if (request == latestRequest) mutableState.update { it.afterResponse(result) }
+            if (request == latestRequest) mutableState.update { it.afterResponse(result, store = true) }
         }
     }
 
-    private fun QuoteHistoryUiState.afterResponse(result: ApiResult<QuoteHistoryResponse>): QuoteHistoryUiState =
+    /**
+     * Estado depois da resposta. Só um histórico legível é gravado no cache ([store]); o ilegível
+     * conta como resposta fora do contrato (plataforma indisponível).
+     */
+    private fun QuoteHistoryUiState.afterResponse(
+        result: ApiResult<QuoteHistoryResponse>,
+        store: Boolean = false,
+    ): QuoteHistoryUiState =
         when (result) {
             is ApiResult.Success -> {
                 val points = result.value.points
                 val chart = chartOf(points)
                 if (chart == null) {
-                    copy(loading = false, error = UiMessages.UNEXPECTED_RESPONSE)
+                    copy(
+                        loading = false,
+                        error = UiMessages.UNEXPECTED_RESPONSE,
+                        freshness = staleAfter(StaleCause.PLATFORM_UNAVAILABLE),
+                    )
                 } else {
+                    if (store) cache.quoteHistory.put(result.value)
                     copy(
                         loading = false,
                         loaded = true,
                         items = points.map { it.toItem() },
                         chart = chart,
                         error = null,
+                        freshness = Freshness.Fresh,
                     )
                 }
             }
 
             is ApiResult.ApiFailure -> {
-                copy(loading = false, error = UiMessages.queryFailure(result.error))
+                copy(
+                    loading = false,
+                    error = UiMessages.queryFailure(result.error),
+                    freshness = result.staleCause()?.let(::staleAfter) ?: freshness,
+                )
             }
 
             is ApiResult.NetworkFailure, is ApiResult.UnexpectedResponse -> {
-                copy(loading = false, error = UiMessages.transportFailure(result))
+                copy(
+                    loading = false,
+                    error = UiMessages.transportFailure(result),
+                    freshness = result.staleCause()?.let(::staleAfter) ?: freshness,
+                )
             }
         }
+
+    /** Defasagem depois de uma falha: os pontos em cache, se houver, continuam na tela. */
+    private fun staleAfter(cause: StaleCause): Freshness =
+        freshnessAfterFailure(cache.quoteHistory.get()?.fetchedAt, cause)
 
     private fun QuoteHistoryPointResponse.toItem(): QuoteHistoryItem =
         QuoteHistoryItem(

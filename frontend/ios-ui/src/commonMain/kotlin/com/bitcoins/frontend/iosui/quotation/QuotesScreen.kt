@@ -29,8 +29,10 @@ import com.bitcoins.frontend.core.components.QuoteChartTimeRange
 import com.bitcoins.frontend.core.components.QuoteDotChart
 import com.bitcoins.frontend.iosui.common.CurrencyText
 import com.bitcoins.frontend.iosui.common.DateTimeText
+import com.bitcoins.frontend.iosui.common.FreshnessNotice
 import com.bitcoins.frontend.iosui.common.RefreshOnTriggers
 import com.bitcoins.frontend.iosui.common.ValueLine
+import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.platform.RefreshReason
 import com.bitcoins.frontend.state.quotation.QuoteChart
 import com.bitcoins.frontend.state.quotation.QuoteHistoryItem
@@ -83,7 +85,10 @@ private fun QuotesList(
                 modifier = content.semantics { heading() },
             )
         }
-        state.error?.let { error -> item(key = "error") { ErrorNotice(error, modifier = content) } }
+        item(key = "freshness") { FreshnessNotice(state.freshness, content) }
+        UiMessages.errorBesides(state.error, state.freshness)?.let { error ->
+            item(key = "error") { ErrorNotice(error, modifier = content) }
+        }
         when {
             state.loading && !state.loaded -> {
                 item(key = "loading") { LoadingState(content) }
