@@ -10,6 +10,14 @@ import kotlin.test.assertIs
  */
 class AmountEntryTest {
     @Test
+    fun theConfirmedAmountAlwaysShowsTheCents() {
+        assertEquals("R$ 1.000,00", AmountEntry.display("1000"))
+        assertEquals("R$ 1.000,50", AmountEntry.display("1000.5"))
+        assertEquals("R$ 0,01", AmountEntry.display("0.01"))
+        assertEquals("R$ 500,00", AmountEntry.display("500."))
+    }
+
+    @Test
     fun thousandsAreGroupedWithDots() {
         assertEquals("1.000", AmountEntry.normalize("1000"))
         assertEquals("1.234.567", AmountEntry.normalize("1234567"))

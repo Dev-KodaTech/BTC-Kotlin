@@ -37,12 +37,12 @@ import androidx.navigationevent.compose.rememberNavigationEventState
 import com.bitcoins.frontend.core.components.ErrorNotice
 import com.bitcoins.frontend.core.components.PrimaryButton
 import com.bitcoins.frontend.core.theme.MinTouchTarget
+import com.bitcoins.frontend.state.AmountEntry
 import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.OperationOutcome
 import com.bitcoins.frontend.state.ScreenInput
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.platform.Connectivity
-import com.bitcoins.shared.formatting.BrFormat
 
 /** O que a tela de operação mostra do seu ViewModel (depósito, compra ou venda). */
 data class OperationForm(
@@ -105,7 +105,7 @@ fun OperationScaffold(
             }
 
             is ScreenInput.Valid -> {
-                if (online) sheetAmount = BrFormat.reais(input.neutral.orEmpty()) else requiresNetwork = true
+                if (online) sheetAmount = AmountEntry.display(input.neutral.orEmpty()) else requiresNetwork = true
             }
         }
     }

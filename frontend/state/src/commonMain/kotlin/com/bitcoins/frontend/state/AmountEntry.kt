@@ -1,5 +1,7 @@
 package com.bitcoins.frontend.state
 
+import com.bitcoins.shared.formatting.BrFormat
+
 /**
  * Normalização do valor durante a digitação (specs/002-ios-app/research.md R-11 D-9). O teclado
  * decimal do iOS mostra o separador da região do aparelho, `,` ou `.` (CMP-3562); o cliente pode
@@ -24,6 +26,17 @@ object AmountEntry {
         if (separator < 0) return grouped(integerDigits)
         val decimals = text.substring(separator + 1).filter(Char::isDigit).take(MAX_DECIMALS)
         return "${grouped(integerDigits).ifEmpty { "0" }},$decimals"
+    }
+
+    /**
+     * Valor neutro já validado ([BrInput.amount]) em reais com os centavos, como na folha de
+     * confirmação: `"1000"` → `"R$ 1.000,00"`, `"1000.5"` → `"R$ 1.000,50"`. O cliente pode digitar
+     * sem centavos; [BrFormat.reais] mostra só as casas que recebe.
+     */
+    fun display(neutral: String): String {
+        val integer = neutral.substringBefore('.')
+        val cents = neutral.substringAfter('.', missingDelimiterValue = "").padEnd(MAX_DECIMALS, '0')
+        return BrFormat.reais("$integer.$cents")
     }
 
     /** Posição do separador decimal em [text], ou `-1` se não houver. */
