@@ -175,6 +175,12 @@ construído sobre ela.
   destino empilhado na mesma aba. Usado em Posição (lista de investimentos → detalhe do investimento
   com ação Vender) e Extrato (lista → detalhe da movimentação). **Não** usa `adaptive-layout` nem
   `adaptive-navigation`.
+  **Implementação (T104, 2026-12-09)**: a classe é decidida pela largura **disponível ao layout**
+  (`BoxWithConstraints`, ≥ 840 dp), não pela janela (`currentWindowAdaptiveInfo()`): no iPad a barra
+  lateral já descontou a sua largura, e o `TwoPaneLayoutTest` controla a largura pelo tamanho do
+  layout. A lista é a mesma composição nos dois arranjos (`movableContentOf`), de modo que rolagem e
+  puxar-para-atualizar sobrevivem ao giro; a seleção fica em `rememberSaveable` na tela e é limpa
+  quando o item sai da lista (vendido, outro período).
 
 **Rationale**: a suíte de navegação é estável, não experimental e versionada junto com o Material
 3. Já `ListDetailPaneScaffold` exigiria dois artefatos alpha, opt-in experimental em todas as
@@ -297,6 +303,17 @@ https://repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-backhandler/1.13.0/
   pt-BR e que nenhum texto em inglês ("Select", "Cancel", "OK") é exibido. Os rótulos de
   acessibilidade das setas de mês continuam vindo do Material 3 e são conferidos no aparelho
   (T089, T115).
+- **Auditoria de FR-004 e acessibilidade (T107, 2026-12-09, revisão de código)**: textos próprios em
+  pt-BR em todo componente com texto interno que o código alcança: `TopAppBar` (só o título e o
+  "Voltar" próprios), `NavigationSuiteScaffold` (rótulos das abas), revelar senha ("Mostrar"/
+  "Ocultar", `TextButton` próprio em `core`), `PullToRefreshBox` (o indicador não tem texto). A
+  `ModalBottomSheet` da confirmação passou a `dragHandle = null`, com uma alça só visual: a alça do
+  Material 3 trazia rótulo e ações ("Drag handle", "Collapse", "Dismiss") no idioma do aparelho.
+  Cartões (`BitcoinsCard`) e os dois painéis do iPad são `isTraversalGroup`; o item aberto no painel
+  de detalhe é anunciado como selecionado. **A VERIFICAR no aparelho em `en-US`** (T109, T115): o
+  véu da folha ("Close sheet") e o título do painel ("Bottom Sheet"), sem parâmetro público para
+  trocar, e as setas de mês e o seletor de ano do `DatePicker`; se forem anunciados em inglês, a
+  saída é registrar a exceção em Complexity Tracking ou trocar a folha por um `AlertDialog`.
 - **Medição de contraste** (SC-008): (a) teste automatizado em `core/commonTest` (executado em
   `iosSimulatorArm64Test` no CI) calcula a razão WCAG 2.x (luminância relativa) de cada par
   texto/fundo e ícone/fundo dos dois esquemas, exigindo 4,5:1 e 3:1; (b) auditoria do Accessibility

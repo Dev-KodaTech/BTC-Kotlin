@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -50,6 +51,8 @@ import com.bitcoins.frontend.iosui.common.DateTimeText
 import com.bitcoins.frontend.iosui.common.FreshnessNotice
 import com.bitcoins.frontend.iosui.common.RefreshOnTriggers
 import com.bitcoins.frontend.iosui.common.ValueLine
+import com.bitcoins.frontend.iosui.shell.TwoPaneLayout
+import com.bitcoins.frontend.iosui.shell.TwoPanePlaceholder
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.StatementItem
 import com.bitcoins.frontend.state.account.StatementUiState
@@ -66,6 +69,10 @@ import kotlinx.coroutines.flow.Flow
  *
  * Lê a primeira página na primeira exibição e a cada atualização (puxar a lista, gatilhos); ao voltar
  * do detalhe, mantém as páginas já acrescentadas e a posição da rolagem.
+ *
+ * No iPad em paisagem, a lista e o detalhe da movimentação selecionada ficam lado a lado
+ * ([TwoPaneLayout]; FR-007); a seleção sobrevive ao giro e some quando a movimentação deixa a lista
+ * (outro período). Em largura compacta, o toque abre o detalhe empilhado na aba, como no iPhone.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -87,23 +94,38 @@ fun StatementScreen(
     RefreshOnTriggers(refreshTriggers, viewModel::refreshFromStart)
     val listState = rememberLazyListState()
     AppendNearTheEnd(listState, state, viewModel::appendNextPage)
-
-    PullToRefreshBox(
-        isRefreshing = state.loading && state.loaded && !state.appending,
-        onRefresh = viewModel::refreshFromStart,
-        modifier = modifier.fillMaxSize(),
-    ) {
-        StatementList(
-            state = state,
-            listState = listState,
-            actions =
-                StatementListActions(
-                    onChoosePeriod = { choosingPeriod = true },
-                    onOpenEntry = onOpenEntry,
-                    onLoadMore = viewModel::appendNextPage,
-                ),
-        )
+    var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.loaded, state.loading, state.items) {
+        if (state.loaded && !state.loading && state.items.none { it.id == selectedId }) selectedId = null
     }
+
+    TwoPaneLayout(
+        selected = selectedId,
+        onSelect = { selectedId = it },
+        onOpen = onOpenEntry,
+        list = { selectedInPane, onItem ->
+            PullToRefreshBox(
+                isRefreshing = state.loading && state.loaded && !state.appending,
+                onRefresh = viewModel::refreshFromStart,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                StatementList(
+                    state = state,
+                    listState = listState,
+                    actions =
+                        StatementListActions(
+                            onChoosePeriod = { choosingPeriod = true },
+                            onOpenEntry = onItem,
+                            onLoadMore = viewModel::appendNextPage,
+                            selectedId = selectedInPane,
+                        ),
+                )
+            }
+        },
+        detail = { id -> EntryDetail(entry = state.items.firstOrNull { it.id == id }, loaded = state.loaded) },
+        placeholder = { TwoPanePlaceholder(SELECT_ENTRY) },
+        modifier = modifier.fillMaxSize(),
+    )
     if (choosingPeriod) {
         PeriodPickerDialog(
             initialFrom = state.applied.from,
@@ -140,6 +162,8 @@ private class StatementListActions(
     val onChoosePeriod: () -> Unit,
     val onOpenEntry: (String) -> Unit,
     val onLoadMore: () -> Unit,
+    /** Movimentação marcada no painel de detalhe; `null` sem painel. */
+    val selectedId: String?,
 )
 
 @Composable
@@ -176,7 +200,12 @@ private fun StatementList(
 
             state.loaded -> {
                 items(state.items, key = { it.id }) { entry ->
-                    EntryCard(entry, onOpen = { actions.onOpenEntry(entry.id) }, content)
+                    EntryCard(
+                        entry = entry,
+                        selected = entry.id == actions.selectedId,
+                        onOpen = { actions.onOpenEntry(entry.id) },
+                        modifier = content,
+                    )
                 }
                 item(key = "footer") { ListFooter(state, actions.onLoadMore, content) }
             }
@@ -203,16 +232,23 @@ private fun PeriodCard(
     }
 }
 
-/** Uma movimentação com os valores do seu tipo; o cartão inteiro é o alvo de toque do detalhe. */
+/**
+ * Uma movimentação com os valores do seu tipo; o cartão inteiro é o alvo de toque do detalhe. A que
+ * está no painel de detalhe ([selected]) fica destacada e é anunciada como selecionada.
+ */
 @Composable
 private fun EntryCard(
     entry: StatementItem,
+    selected: Boolean,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     BitcoinsCard(
+        highlighted = selected,
         modifier =
-            modifier.clickable(onClickLabel = "Ver detalhes da movimentação", role = Role.Button, onClick = onOpen),
+            modifier
+                .semantics { this.selected = selected }
+                .clickable(onClickLabel = "Ver detalhes da movimentação", role = Role.Button, onClick = onOpen),
     ) {
         CardTitle(entry.typeLabel)
         DateTimeText(entry.occurredAt, style = MaterialTheme.typography.bodyMedium)
@@ -267,5 +303,6 @@ internal const val CHOOSE_PERIOD = "Período"
 internal const val LOAD_MORE = "Carregar mais"
 internal const val EMPTY_STATEMENT = "Nenhuma movimentação no período."
 internal const val END_OF_LIST = "Fim do extrato no período."
+internal const val SELECT_ENTRY = "Selecione uma movimentação"
 private const val APPEND_THRESHOLD = 3
 private const val MAX_CONTENT_WIDTH = 720

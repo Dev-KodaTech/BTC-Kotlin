@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -232,7 +233,10 @@ fun PrimaryButton(
     }
 }
 
-/** Cartão branco com contorno; [highlighted] usa o primary container (menta), para o saldo. */
+/**
+ * Cartão branco com contorno; [highlighted] usa o primary container (menta), para o saldo. É um grupo
+ * de leitura: o leitor de tela percorre o cartão inteiro antes de passar ao seguinte.
+ */
 @Composable
 fun BitcoinsCard(
     modifier: Modifier = Modifier,
@@ -253,7 +257,7 @@ fun BitcoinsCard(
         shape = BitcoinsShapes.card,
         colors = colors,
         border = if (highlighted) null else BorderStroke(1.dp, scheme.outlineVariant),
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().semantics { isTraversalGroup = true },
     ) {
         Column(
             modifier = Modifier.padding(20.dp),

@@ -57,15 +57,23 @@ fun PeriodPickerDialog(
     DatePickerDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(onClick = {
-                onApply(fromState.selectedDateMillis?.let(::isoDateOf), toState.selectedDateMillis?.let(::isoDateOf))
-            }) { Text(APPLY) }
+            TextButton(
+                onClick = {
+                    onApply(
+                        fromState.selectedDateMillis?.let(::isoDateOf),
+                        toState.selectedDateMillis?.let(::isoDateOf),
+                    )
+                },
+                modifier = Modifier.heightIn(min = MinTouchTarget),
+            ) { Text(APPLY) }
         },
+        // Os dois botões soltos, sem `Row`: a fileira de botões do diálogo quebra linha no maior
+        // tamanho de texto, e um `Row` aqui impediria a quebra entre eles (FR-013).
         dismissButton = {
-            Row {
-                TextButton(onClick = { onApply(null, null) }) { Text(LAST_90_DAYS) }
-                TextButton(onClick = onDismiss) { Text(CANCEL) }
+            TextButton(onClick = { onApply(null, null) }, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+                Text(LAST_90_DAYS)
             }
+            TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = MinTouchTarget)) { Text(CANCEL) }
         },
     ) {
         Column(modifier = Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
