@@ -170,6 +170,9 @@ construído sobre ela.
   em média e barra lateral em expandida (iPad). **A VERIFICAR** no bootstrap: se a resolução com
   `adaptive:1.2.0` falhar em tempo de compilação contra o Compose 1.13.0, subir apenas esse
   artefato para `1.4.0-alpha01` e registrar em Complexity Tracking.
+  **Desfecho (T115, 2026-12-09)**: `adaptive:1.2.0` resolve e compila contra o Compose 1.13.0
+  (local e no job `ios` do CI) e a troca de barra inferior/lateral funcionou no aparelho; a
+  alternativa `1.4.0-alpha01` não foi necessária.
 - Lista e detalhe no iPad (FR-007): composable próprio `TwoPaneLayout` em `ios-ui`: com largura
   ≥ 840 dp (classe expandida), lista à esquerda e detalhe à direita; abaixo disso, o detalhe é um
   destino empilhado na mesma aba. Usado em Posição (lista de investimentos → detalhe do investimento
@@ -631,7 +634,7 @@ https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.co
 | Coordenada | Versão | Alvos iOS confirmados |
 |---|---|---|
 | `org.jetbrains.compose.material3:material3-adaptive-navigation-suite` | 1.13.0 | arm64, simulatorArm64 |
-| `org.jetbrains.compose.material3.adaptive:adaptive` | 1.2.0 (**A VERIFICAR**; alternativa 1.4.0-alpha01) | arm64, simulatorArm64 |
+| `org.jetbrains.compose.material3.adaptive:adaptive` | 1.2.0 (verificado em T115; alternativa 1.4.0-alpha01 não usada) | arm64, simulatorArm64 |
 | `org.jetbrains.androidx.navigationevent:navigationevent-compose` | 1.1.0 | arm64, simulatorArm64 |
 | `org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose` | 2.11.0 | arm64, simulatorArm64 |
 | `io.ktor:ktor-client-darwin` | 3.6.2 | arm64, simulatorArm64, x64 |
