@@ -1,5 +1,9 @@
 package com.bitcoins.frontend.iosui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
@@ -20,6 +24,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.iosui.common.AMOUNT_FIELD_TAG
@@ -48,7 +53,13 @@ class Sc001FlowTest {
     fun registerDepositPurchaseAndSellOnTheDevice() =
         runComposeUiTest {
             val backend = FakeBackend()
-            setContent { TestHost { BitcoinsApp(backend.dependencies) } }
+            // Largura de iPhone em retrato: a janela do teste no simulador é larga, e o `TwoPaneLayout`
+            // mostraria lista e detalhe lado a lado (US6), duplicando os valores na tela.
+            setContent {
+                TestHost {
+                    Box(Modifier.fillMaxHeight().requiredWidth(PHONE_WIDTH)) { BitcoinsApp(backend.dependencies) }
+                }
+            }
 
             register()
             onNodeWithText(CUSTOMER_NAME).assertIsDisplayed()
@@ -164,5 +175,8 @@ class Sc001FlowTest {
     private companion object {
         /** `OCCURRED_AT` dos fakes (2026-12-09T10:00:00-03:00) como a tela o mostra. */
         const val OCCURRED_AT_SHOWN = "09/12/2026 10:00"
+
+        /** Abaixo dos 840 dp do `TwoPaneLayout`: a seleção navega para o detalhe empilhado. */
+        val PHONE_WIDTH = 400.dp
     }
 }

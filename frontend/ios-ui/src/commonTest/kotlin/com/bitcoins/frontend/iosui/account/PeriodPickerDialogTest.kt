@@ -85,7 +85,9 @@ class PeriodPickerDialogTest {
             onAllNodesWithText("dezembro", substring = true, ignoreCase = true).fetchSemanticsNodes().let {
                 assertTrue(it.isNotEmpty(), "mês do calendário fora do pt-BR")
             }
-            listOf("Select", "Cancel", "OK", "December", "Selected date").forEach {
+            // Rótulos curtos pelo texto exato: "Cancel" como substring casaria com o "Cancelar" próprio.
+            listOf("Cancel", "OK").forEach { onAllNodesWithText(it).assertCountEquals(0) }
+            listOf("Select ", "December", "Selected date").forEach {
                 onAllNodesWithText(it, substring = true).assertCountEquals(0)
             }
         }
