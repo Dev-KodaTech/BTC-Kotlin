@@ -17,9 +17,11 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteChannel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -146,6 +148,38 @@ class ApiClientTest {
             )
         }
 
+    // O motor Ktor em Wasm sinaliza a rede indisponível com kotlin.Error("Fail to fetch"), que não é Exception.
+    @Test
+    fun wasmFetchErrorWithNetworkIsPlatformUnavailable() =
+        runTest {
+            val api = client { failToFetch() }
+
+            assertEquals(
+                ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
+                api.get("/account/balance", AmountRequest.serializer()),
+            )
+        }
+
+    @Test
+    fun wasmFetchErrorWithoutNetworkIsOffline() =
+        runTest {
+            networkAvailable = false
+            val api = client { failToFetch() }
+
+            assertEquals(
+                ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE),
+                api.get("/account/balance", AmountRequest.serializer()),
+            )
+        }
+
+    @Test
+    fun cancellationIsStillPropagated() =
+        runTest {
+            val api = client { throw CancellationException("tela fechada") }
+
+            assertFailsWith<CancellationException> { api.get("/account/balance", AmountRequest.serializer()) }
+        }
+
     @Test
     fun timeoutWithNetworkIsPlatformUnavailable() =
         runTest {
@@ -218,6 +252,10 @@ class ApiClientTest {
             assertTrue(result is ApiResult.ApiFailure && result.error.code == ErrorCode.INVALID_CREDENTIALS)
             assertEquals(0, sessionExpiredSignals)
         }
+
+    /** Reproduz a falha do motor Ktor em Wasm com a rede indisponível: um `kotlin.Error`, não `Exception`. */
+    @Suppress("TooGenericExceptionThrown") // é exatamente o que o motor lança
+    private fun failToFetch(): Nothing = throw Error("Fail to fetch")
 
     private fun errorBody(code: ErrorCode): String =
         ApiJson.encodeToString(ErrorResponse.serializer(), ErrorResponse(code, code.message, emptyList(), "req-1"))
