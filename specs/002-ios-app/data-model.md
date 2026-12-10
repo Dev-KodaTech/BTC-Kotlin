@@ -185,8 +185,12 @@ Digitação ──avança (rede presente)──▶ Confirmação (folha) ──C
   desabilitados (FR-026a).
 - Uma nova intenção (outro valor, ou o mesmo valor após conclusão ou abandono) recebe chave nova (FR-025).
 - Abandono: "Sair" no aviso de operação não confirmada chama `abandon()` do ViewModel da operação antes
-  de fechar a tela, e ele descarta a chave do pedido mostrado como não confirmado
-  (`PendingRequests.conclude`); as chaves pendentes de outros valores continuam guardadas (T118).
+  de fechar a tela, e ele descarta as chaves de todos os pedidos daquela tela ainda sem resposta
+  conclusiva (`ScreenRequests`, `PendingRequests.conclude`; T118, T122). Editar o valor não encerra o
+  pedido: `pendingRequest` continua verdadeiro e o voltar continua pedindo o aviso. No iOS, o
+  ViewModel da operação também abandona os pedidos ao ser limpo (a tela saiu da pilha ou a passagem
+  acabou); trocar de aba guarda a tela e não abandona. Na web, a chave sobrevive à saída da tela
+  (plan.md da 001).
 - Sessão expirada com pedido pendente: a tela de operação, ao receber `ApiFailure(UNAUTHENTICATED)`
   durante `submitting`, chama `sessionStore.expire(notice = UiMessages.expiredWithPendingOperation)`;
   `SessionScope` descarta a chave e `rememberVisit` leva a `Login(expired = true, notice)`. A tela de

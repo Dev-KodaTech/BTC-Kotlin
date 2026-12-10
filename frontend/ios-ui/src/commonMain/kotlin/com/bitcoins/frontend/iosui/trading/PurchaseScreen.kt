@@ -53,6 +53,7 @@ fun PurchaseScreen(
                 error = state.error,
                 submitting = state.submitting,
                 outcome = state.outcome,
+                pendingRequest = state.pendingRequest,
             ),
         connectivity = connectivity,
         onAmountChange = viewModel::onAmountChange,

@@ -26,6 +26,7 @@ import com.bitcoins.frontend.iosui.account.EntryDetail
 import com.bitcoins.frontend.iosui.account.StatementScreen
 import com.bitcoins.frontend.iosui.common.ExitGuard
 import com.bitcoins.frontend.iosui.common.OperationCallbacks
+import com.bitcoins.frontend.iosui.common.abandonedWhenCleared
 import com.bitcoins.frontend.iosui.home.HomeActions
 import com.bitcoins.frontend.iosui.home.HomeScreen
 import com.bitcoins.frontend.iosui.identity.LoginScreen
@@ -168,7 +169,11 @@ private fun NavGraphBuilder.customerArea(
     // Operações empilhadas no Início (FR-006a); ao voltar, o Início é recomposto e atualiza o saldo.
     composable<Deposit> {
         DepositScreen(
-            viewModel = viewModel { DepositViewModel(deps.accountApi, deps.pendingRequests, deps.readCache) },
+            viewModel =
+                viewModel {
+                    DepositViewModel(deps.accountApi, deps.pendingRequests, deps.readCache)
+                        .abandonedWhenCleared(DepositViewModel::abandon)
+                },
             connectivity = deps.connectivity,
             refreshTriggers = deps.refreshTriggers,
             callbacks = operationCallbacks,
@@ -184,7 +189,7 @@ private fun NavGraphBuilder.customerArea(
                         deps.quotationApi,
                         deps.pendingRequests,
                         deps.readCache,
-                    )
+                    ).abandonedWhenCleared(PurchaseViewModel::abandon)
                 },
             connectivity = deps.connectivity,
             refreshTriggers = deps.refreshTriggers,
@@ -274,7 +279,7 @@ private fun NavGraphBuilder.positionArea(
                     deps.quotationApi,
                     deps.pendingRequests,
                     deps.readCache,
-                )
+                ).abandonedWhenCleared(SaleViewModel::abandon)
             }
         val sale by saleViewModel.state.collectAsStateWithLifecycle()
         // Venda confirmada: a posição (e o detalhe por baixo) passa a refletir a venda.
@@ -285,7 +290,10 @@ private fun NavGraphBuilder.positionArea(
             connectivity = deps.connectivity,
             refreshTriggers = deps.refreshTriggers,
             callbacks = operationCallbacks,
-            onBackToPosition = { navController.popBackStack<PositionTab>(inclusive = false) },
+            // Outro pedido da tela ainda sem resposta conclusiva: pergunta antes de sair, como o voltar (T122).
+            onBackToPosition = {
+                operationCallbacks.exitGuard.onBack { navController.popBackStack<PositionTab>(inclusive = false) }
+            },
         )
     }
 }

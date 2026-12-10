@@ -13,9 +13,9 @@ import com.bitcoins.frontend.state.cache.ReadCache
 import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.frontend.state.isInconclusive
 import com.bitcoins.frontend.state.operationOutcome
-import com.bitcoins.frontend.state.session.PendingKey
 import com.bitcoins.frontend.state.session.PendingOperation
 import com.bitcoins.frontend.state.session.PendingRequests
+import com.bitcoins.frontend.state.session.ScreenRequests
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
 import com.bitcoins.shared.contracts.BalanceResponse
@@ -49,6 +49,11 @@ data class DepositUiState(
     val confirmation: DepositConfirmation? = null,
     /** Resultado do último envio; `null` antes de enviar, durante o envio e depois de editar o valor. */
     val outcome: OperationOutcome? = null,
+    /**
+     * Há pedido enviado nesta tela sem resposta conclusiva, mesmo depois de editar o valor: sair da
+     * tela pede o aviso de que a operação pode ter sido efetivada (FR-026; T122).
+     */
+    val pendingRequest: Boolean = false,
 )
 
 /**
@@ -98,24 +103,19 @@ class DepositViewModel(
         }
     }
 
-    /**
-     * Chave do último envio sem resposta conclusiva, enquanto ele é o resultado mostrado; `null` sem
-     * pedido não confirmado na tela.
-     */
-    private var unconfirmedKey: PendingKey? = null
+    /** Pedidos desta tela sem resposta conclusiva e as chaves deles (T122). */
+    private val requests = ScreenRequests(pending, PendingOperation.DEPOSIT)
 
     /**
-     * O cliente saiu pelo aviso de operação não confirmada (FR-026): o pedido é abandonado, e a chave
-     * dele é descartada. Uma nova depósito do mesmo valor é outra intenção, com chave nova (FR-025). As
-     * chaves pendentes de outros valores continuam guardadas.
+     * O cliente saiu da tela (FR-026): todo pedido dela sem resposta conclusiva é abandonado, e as
+     * chaves são descartadas. Um novo depósito do mesmo valor depois é outra intenção, com chave nova (FR-025).
      */
     fun abandon() {
-        unconfirmedKey?.let(pending::conclude)
-        unconfirmedKey = null
+        requests.abandon()
+        mutableState.update { it.copy(pendingRequest = false) }
     }
 
     fun onAmountChange(value: String) {
-        unconfirmedKey = null
         mutableState.update {
             it.copy(amount = value, amountError = null, error = null, confirmation = null, outcome = null)
         }
@@ -136,13 +136,12 @@ class DepositViewModel(
                 }
             }
         mutableState.value = current.copy(submitting = true, error = null, confirmation = null, outcome = null)
-        unconfirmedKey = null
-        val key = pending.keyFor(PendingOperation.DEPOSIT, amount)
+        val key = requests.keyFor(amount)
         viewModelScope.launch {
             val result = api.deposit(AmountRequest(amount), key.value)
             if (result is ApiResult.Success) cache.balance.put(BalanceResponse(result.value.balance))
-            if (result.isInconclusive()) unconfirmedKey = key else pending.conclude(key)
-            mutableState.update { it.afterResponse(result) }
+            requests.answered(key, inconclusive = result.isInconclusive())
+            mutableState.update { it.afterResponse(result).copy(pendingRequest = requests.any) }
         }
     }
 

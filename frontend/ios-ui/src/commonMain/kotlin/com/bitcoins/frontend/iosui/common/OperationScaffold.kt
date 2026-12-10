@@ -58,6 +58,8 @@ data class OperationForm(
     val error: String?,
     val submitting: Boolean,
     val outcome: OperationOutcome?,
+    /** Há pedido desta tela sem resposta conclusiva, mesmo com o valor já editado (T122). */
+    val pendingRequest: Boolean,
 )
 
 /** Ligações da tela de operação com a moldura e a navegação. */
@@ -68,7 +70,7 @@ class OperationCallbacks(
     val onSessionExpired: () -> Unit,
     /** "Conferir extrato" depois de uma operação sem resposta conclusiva (FR-026). */
     val onCheckStatement: () -> Unit,
-    /** Guarda do voltar, armada enquanto a operação está sem resposta conclusiva (FR-026). */
+    /** Guarda do voltar, armada enquanto a tela tem pedido sem resposta conclusiva (FR-026). */
     val exitGuard: ExitGuard = ExitGuard(),
     /** Sai da tela de operação depois do aviso de operação não confirmada. */
     val onExit: () -> Unit = {},
@@ -85,10 +87,11 @@ class OperationCallbacks(
  *    desabilitada pela moldura (FR-026a).
  * 4. Resultado: [confirmation] na operação concluída; a mensagem da recusa com o valor mantido; ou,
  *    sem resposta conclusiva, o aviso de que a operação pode ter sido efetivada, com "Tentar de novo"
- *    (mesmo valor e mesma chave) e "Conferir extrato" (FR-025, FR-026). Nesse estado, voltar (pela
- *    barra ou pelo gesto) pergunta antes de sair: "A operação pode ter sido efetivada. Confira saldo e
- *    extrato antes de repetir." ([ExitGuard]). Sair por esse aviso chama [onAbandon], que descarta a
- *    chave do pedido abandonado: o mesmo valor depois é outra intenção (FR-025).
+ *    (mesmo valor e mesma chave) e "Conferir extrato" (FR-025, FR-026). Enquanto a tela tiver pedido
+ *    sem resposta conclusiva ([OperationForm.pendingRequest]), mesmo depois de editar o valor, voltar
+ *    (pela barra ou pelo gesto) pergunta antes de sair: "A operação pode ter sido efetivada. Confira
+ *    saldo e extrato antes de repetir." ([ExitGuard]). Sair por esse aviso chama [onAbandon], que
+ *    descarta as chaves dos pedidos abandonados: o mesmo valor depois é outra intenção (FR-025; T122).
  *
  * Com `UNAUTHENTICATED` no envio, a sessão é encerrada com o aviso, e a navegação guiada pela sessão
  * leva ao login: esta tela não navega.
@@ -170,8 +173,8 @@ fun OperationScaffold(
 }
 
 /**
- * Operação sem resposta conclusiva: arma a [ExitGuard], consome o gesto de voltar pedindo o aviso e
- * mostra o aviso quando o cliente pede para sair (FR-026).
+ * Pedido da tela sem resposta conclusiva: arma a [ExitGuard], consome o gesto de voltar pedindo o
+ * aviso e mostra o aviso quando o cliente pede para sair (FR-026; T122).
  */
 @Composable
 private fun GuardUnconfirmedExit(
@@ -180,7 +183,7 @@ private fun GuardUnconfirmedExit(
     callbacks: OperationCallbacks,
 ) {
     val guard = callbacks.exitGuard
-    val armed = form.outcome == OperationOutcome.UNCONFIRMED && !form.submitting
+    val armed = form.pendingRequest && !form.submitting
     DisposableEffect(guard, armed) {
         guard.armed = armed
         onDispose {
