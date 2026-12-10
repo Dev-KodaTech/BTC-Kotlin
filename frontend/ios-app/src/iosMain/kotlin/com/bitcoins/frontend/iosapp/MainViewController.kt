@@ -29,7 +29,10 @@ fun MainViewController(): UIViewController =
         val dependencies = remember { IosAppDependencies() }
         val uiDependencies = remember(dependencies) { dependencies.forUi() }
         val inactive by dependencies.inactive.collectAsState()
-        BitcoinsTheme {
+        // Redesign "Opção A, fundo claro" (decisão de produto, 2026-12-10): o aplicativo usa sempre o
+        // tema claro, mesmo com o iOS em modo escuro. Isso diverge de FR-012 ("seguindo a preferência
+        // do sistema"); para voltar a seguir o sistema, basta omitir `darkTheme`.
+        BitcoinsTheme(darkTheme = false) {
             Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                 PrivacyCover(inactive = inactive) {
                     BitcoinsApp(uiDependencies)

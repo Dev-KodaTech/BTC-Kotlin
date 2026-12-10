@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,6 +23,8 @@ import com.bitcoins.frontend.core.components.LoadingState
 import com.bitcoins.frontend.iosui.common.BitcoinText
 import com.bitcoins.frontend.iosui.common.CurrencyText
 import com.bitcoins.frontend.iosui.common.DateTimeText
+import com.bitcoins.frontend.iosui.common.HeroValue
+import com.bitcoins.frontend.iosui.common.ReferenceLine
 import com.bitcoins.frontend.iosui.common.ValueLine
 import com.bitcoins.frontend.state.account.StatementItem
 
@@ -64,13 +67,16 @@ fun EntryDetail(
 
 @Composable
 private fun EntryFields(entry: StatementItem) {
+    // O valor em destaque, com tipo e data abaixo; o restante como linhas de referência (canvas de design).
     BitcoinsCard {
-        ValueLine("Tipo") { Text(entry.typeLabel) }
-        ValueLine("Data e hora") { DateTimeText(entry.occurredAt) }
-        ValueLine("Valor") { CurrencyText(entry.brlAmount) }
-        entry.btcQuantity?.let { quantity -> ValueLine("Quantidade") { BitcoinText(quantity) } }
+        HeroValue("Valor", support = { ValueLine("Data e hora") { DateTimeText(entry.occurredAt) } }) {
+            CurrencyText(entry.brlAmount, style = MaterialTheme.typography.headlineLarge)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        ReferenceLine("Tipo") { Text(entry.typeLabel) }
+        entry.btcQuantity?.let { quantity -> ReferenceLine("Quantidade") { BitcoinText(quantity) } }
         if (entry.price != null && entry.priceLabel != null) {
-            ValueLine(entry.priceLabel.orEmpty()) { CurrencyText(entry.price.orEmpty()) }
+            ReferenceLine(entry.priceLabel.orEmpty()) { CurrencyText(entry.price.orEmpty()) }
         }
         entry.originInvestmentId?.let { origin -> ValueLine("Investimento de origem") { Text(origin) } }
         ValueLine("Código da movimentação") { Text(entry.id) }

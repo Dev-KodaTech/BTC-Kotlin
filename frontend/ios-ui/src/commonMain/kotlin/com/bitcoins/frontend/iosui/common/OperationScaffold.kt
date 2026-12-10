@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -33,8 +34,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigationevent.NavigationEventInfo
@@ -42,6 +46,7 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.bitcoins.frontend.core.components.ErrorNotice
 import com.bitcoins.frontend.core.components.PrimaryButton
+import com.bitcoins.frontend.core.theme.BitcoinsExtraColors
 import com.bitcoins.frontend.core.theme.MinTouchTarget
 import com.bitcoins.frontend.state.AmountEntry
 import com.bitcoins.frontend.state.BrInput
@@ -79,7 +84,8 @@ class OperationCallbacks(
 /**
  * Fluxo comum de depósito, compra e venda (specs/002-ios-app/data-model.md §5):
  *
- * 1. Digitação no [CurrencyField]; "Avançar" confere o formato ([BrInput.amount]) e a rede. Sem
+ * 1. Valor pelos chips de valor rápido ([quickAmounts]) ou digitado no [CurrencyField]; o botão
+ *    principal, que já carrega o valor ("Comprar R$ 500,00"), confere o formato ([BrInput.amount]) e a rede. Sem
  *    rede, avisa que a operação exige rede e não abre a folha (FR-021); a rede de volta remove o
  *    aviso sem apagar o valor (Edge Cases).
  * 2. [ConfirmationSheet]: só Confirmar chama [onSubmit] (FR-008a).
@@ -105,6 +111,11 @@ fun OperationScaffold(
     onAbandon: () -> Unit,
     callbacks: OperationCallbacks,
     modifier: Modifier = Modifier,
+    quickAmounts: List<QuickAmount> = emptyList(),
+    switcher: (@Composable () -> Unit)? = null,
+    question: String? = null,
+    estimate: ((neutralAmount: String) -> String?)? = null,
+    footnote: String? = null,
     reference: @Composable ColumnScope.() -> Unit = {},
     confirmation: @Composable ColumnScope.() -> Unit = {},
 ) {
@@ -131,32 +142,29 @@ fun OperationScaffold(
     }
     val retry = { if (online) onSubmit() else requiresNetwork = true }
 
-    OperationLayout(form.kind, modifier) {
-        reference()
+    OperationLayout(form.kind, bottom = { AdvanceButton(form, onAdvance = advance) }, modifier, switcher) {
         if (form.outcome == OperationOutcome.CONFIRMED) confirmation()
-        if (form.submitting) SubmittingIndicator()
-        if (requiresNetwork) ErrorNotice(UiMessages.OPERATION_REQUIRES_NETWORK)
-        form.error?.let { ErrorNotice(it) }
-        if (form.outcome == OperationOutcome.UNCONFIRMED && !form.submitting) {
-            UnconfirmedActions(onRetry = retry, onCheckStatement = callbacks.onCheckStatement)
-        }
-        CurrencyField(
-            value = form.amount,
-            onChange = {
-                localAmountError = null
-                onAmountChange(it)
-            },
-            label = "Valor",
+        OperationNotices(form, requiresNetwork, onRetry = retry, onCheckStatement = callbacks.onCheckStatement)
+        AmountHero(form, question, estimate)
+        AmountSection(
+            form = form,
+            quickAmounts = quickAmounts,
             error = localAmountError ?: form.amountError,
-            enabled = !form.submitting,
+            onChange = { typed ->
+                localAmountError = null
+                onAmountChange(typed)
+            },
         )
-        PrimaryButton(
-            text = "Avançar",
-            onClick = advance,
-            enabled = form.amount.isNotEmpty(),
-            loading = form.submitting,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        reference()
+        footnote?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 
     sheetAmount?.let { amount ->
@@ -170,6 +178,116 @@ fun OperationScaffold(
             onCancel = { sheetAmount = null },
         )
     }
+}
+
+/** Envio em andamento, falta de rede, erro do pedido e as ações do pedido sem resposta conclusiva. */
+@Composable
+private fun OperationNotices(
+    form: OperationForm,
+    requiresNetwork: Boolean,
+    onRetry: () -> Unit,
+    onCheckStatement: () -> Unit,
+) {
+    if (form.submitting) SubmittingIndicator()
+    if (requiresNetwork) ErrorNotice(UiMessages.OPERATION_REQUIRES_NETWORK)
+    form.error?.let { ErrorNotice(it) }
+    if (form.outcome == OperationOutcome.UNCONFIRMED && !form.submitting) {
+        UnconfirmedActions(onRetry = onRetry, onCheckStatement = onCheckStatement)
+    }
+}
+
+/**
+ * O valor em destaque (canvas de design): a pergunta da operação, o valor digitado já formatado
+ * (`R$ 500,00`, ou `R$ 0,00` antes de digitar) e, quando a tela sabe estimar, a quantidade
+ * aproximada de bitcoin ([estimate], com o valor neutro). A estimativa é só orientação: a quantidade
+ * real vem da API na confirmação.
+ */
+@Composable
+private fun AmountHero(
+    form: OperationForm,
+    question: String?,
+    estimate: ((String) -> String?)?,
+) {
+    val neutral =
+        if (form.amount.isEmpty()) null else (BrInput.amount(form.amount) as? ScreenInput.Valid)?.neutral
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        question?.let {
+            Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        CurrencyText(
+            neutral?.let(AmountEntry::display) ?: EMPTY_AMOUNT,
+            style = MaterialTheme.typography.displaySmall,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        val bitcoin = neutral?.let { estimate?.invoke(it) }
+        if (bitcoin != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    APPROXIMATELY,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                BitcoinText(
+                    bitcoin,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** Os valores rápidos e, abaixo de "Ou digite outro valor", o campo de valor. */
+@Composable
+private fun AmountSection(
+    form: OperationForm,
+    quickAmounts: List<QuickAmount>,
+    error: String?,
+    onChange: (String) -> Unit,
+) {
+    if (quickAmounts.isNotEmpty()) {
+        QuickAmountChips(quickAmounts, form.amount, onPick = onChange, enabled = !form.submitting)
+        Text(
+            OTHER_AMOUNT,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    CurrencyField(
+        value = form.amount,
+        onChange = onChange,
+        label = "Valor",
+        error = error,
+        enabled = !form.submitting,
+    )
+}
+
+/**
+ * O botão fixo no rodapé, que avança para a confirmação com o verbo e o valor digitado
+ * ("Comprar R$ 500,00"); na venda, usa a cor de venda.
+ */
+@Composable
+private fun AdvanceButton(
+    form: OperationForm,
+    onAdvance: () -> Unit,
+) {
+    PrimaryButton(
+        text = advanceLabel(form.kind, form.amount),
+        onClick = onAdvance,
+        enabled = form.amount.isNotEmpty(),
+        loading = form.submitting,
+        containerColor =
+            if (form.kind == OperationKind.SALE) {
+                BitcoinsExtraColors.current.sell
+            } else {
+                MaterialTheme.colorScheme.primary
+            },
+        modifier = Modifier.fillMaxWidth().testTag(ADVANCE_TAG),
+    )
 }
 
 /**
@@ -253,35 +371,64 @@ private fun FollowSubmission(
     }
 }
 
+/**
+ * Texto do botão principal: o verbo com o valor já formatado ("Depositar R$ 1.000,00") quando o
+ * valor digitado é válido; só o verbo antes disso. O mesmo título abre a folha de confirmação.
+ */
+internal fun advanceLabel(
+    kind: OperationKind,
+    amount: String,
+): String {
+    val input = BrInput.amount(amount)
+    val neutral = (input as? ScreenInput.Valid)?.neutral
+    return if (amount.isEmpty() || neutral == null) kind.verb else confirmationTitle(kind, AmountEntry.display(neutral))
+}
+
 @Composable
 private fun OperationLayout(
     kind: OperationKind,
+    bottom: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    switcher: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
-    Column(
-        modifier =
-            modifier
-                .fillMaxSize()
-                // A área encolhe acima do teclado e rola até Avançar (a tela não sobe inteira: ios-app).
-                .imePadding()
-                // Tocar fora do campo fecha o teclado decimal, que não tem tecla de concluir.
-                .pointerInput(focusManager) { detectTapGestures { focusManager.clearFocus() } }
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    // A área encolhe acima do teclado; o botão principal fica fixo no rodapé, sempre à vista
+    // (a tela não sobe inteira: ios-app). Tocar fora do campo fecha o teclado decimal, que não tem
+    // tecla de concluir.
+    Column(modifier = modifier.fillMaxSize().imePadding()) {
         Column(
-            modifier = Modifier.widthIn(max = MAX_CONTENT_WIDTH.dp).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .pointerInput(focusManager) { detectTapGestures { focusManager.clearFocus() } }
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                kind.verb,
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.semantics { heading() },
-            )
-            content()
+            Column(
+                modifier = Modifier.widthIn(max = MAX_CONTENT_WIDTH.dp).fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                // Com a alternância Comprar | Vender, ela é o título; sem ela, o verbo da operação.
+                if (switcher != null) {
+                    switcher()
+                } else {
+                    Text(
+                        kind.verb,
+                        style = MaterialTheme.typography.headlineMedium,
+                        modifier = Modifier.semantics { heading() },
+                    )
+                }
+                content()
+            }
+        }
+        Box(
+            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(Modifier.widthIn(max = MAX_CONTENT_WIDTH.dp).fillMaxWidth()) { bottom() }
         }
     }
 }
@@ -317,5 +464,14 @@ const val CHECK_STATEMENT = "Conferir extrato"
 
 /** Marca do bloqueio do voltar durante o envio nos testes de interface (FR-026a). */
 const val BACK_BLOCKED_TAG = "back-blocked"
+
+/** Marca do botão principal da operação nos testes de interface (o texto muda com o valor). */
+const val ADVANCE_TAG = "advance"
+
+/** Nota das telas de compra e venda: o dinheiro é fictício e a cotação pode mudar até a confirmação. */
+const val QUOTE_MAY_CHANGE = "Simulação com reais fictícios. A cotação pode mudar até a confirmação."
+internal const val EMPTY_AMOUNT = "R$ 0,00"
+private const val APPROXIMATELY = "≈"
+private const val OTHER_AMOUNT = "Ou digite outro valor"
 
 private const val MAX_CONTENT_WIDTH = 720

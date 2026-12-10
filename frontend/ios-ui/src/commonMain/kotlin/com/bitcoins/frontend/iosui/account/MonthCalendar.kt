@@ -178,7 +178,7 @@ internal const val NEXT_MONTH = "Próximo mês"
 internal const val PREVIOUS_YEAR = "Ano anterior"
 internal const val NEXT_YEAR = "Próximo ano"
 private const val TODAY_SUFFIX = ", hoje"
-private val MONTHS =
+internal val MONTHS =
     listOf(
         "janeiro",
         "fevereiro",

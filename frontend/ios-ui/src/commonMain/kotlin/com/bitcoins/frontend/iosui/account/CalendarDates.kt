@@ -28,7 +28,7 @@ internal fun leadingBlanks(
 /** `AAAA-MM-DD` → `DD/MM/AAAA`. */
 internal fun brDateOf(isoDate: String): String = isoDate.split('-').reversed().joinToString("/")
 
-private fun isoDateOfBr(brDate: String): String = brDate.split('/').reversed().joinToString("-")
+internal fun isoDateOfBr(brDate: String): String = brDate.split('/').reversed().joinToString("-")
 
 internal fun monthIndexOf(isoDate: String): Int {
     val (year, month) = isoDate.split('-').map { it.toIntOrNull() ?: 1 }

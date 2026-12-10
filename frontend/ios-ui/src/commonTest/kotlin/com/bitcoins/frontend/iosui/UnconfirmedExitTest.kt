@@ -4,6 +4,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.NetworkFailureCause
+import com.bitcoins.frontend.iosui.common.ADVANCE_TAG
 import com.bitcoins.frontend.iosui.common.AMOUNT_FIELD_TAG
 import com.bitcoins.frontend.iosui.common.UNCONFIRMED_EXIT_LEAVE
 import com.bitcoins.frontend.iosui.common.UNCONFIRMED_EXIT_STAY
@@ -38,7 +40,7 @@ class UnconfirmedExitTest {
             waitForIdle()
             onNodeWithText("Depositar").performClick()
             onNodeWithTag(AMOUNT_FIELD_TAG).performTextInput("1000")
-            onNodeWithText("Avançar").performClick()
+            onNodeWithTag(ADVANCE_TAG).performClick()
             backend.account.nextFailure = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             onNodeWithText("Confirmar").performClick()
             waitForIdle()
@@ -50,14 +52,14 @@ class UnconfirmedExitTest {
             onNodeWithText(UNCONFIRMED_EXIT_STAY).performClick()
             waitForIdle()
             onAllNodesWithText(UNCONFIRMED_EXIT_TEXT).assertCountEquals(0)
-            onNodeWithText("Avançar").assertIsDisplayed()
+            onNodeWithTag(ADVANCE_TAG).assertIsDisplayed()
 
             onNodeWithContentDescription("Voltar").performClick()
             waitForIdle()
             onNodeWithText(UNCONFIRMED_EXIT_LEAVE).performClick()
             waitForIdle()
-            onNodeWithText("Saldo disponível").assertIsDisplayed()
-            onAllNodesWithText("Avançar").assertCountEquals(0)
+            onNodeWithText("Patrimônio total").assertIsDisplayed()
+            onAllNodesWithTag(ADVANCE_TAG).assertCountEquals(0)
         }
 
     @Test
@@ -74,7 +76,7 @@ class UnconfirmedExitTest {
             waitForIdle()
             onNodeWithText(UNCONFIRMED_EXIT_LEAVE).performClick()
             waitForIdle()
-            onNodeWithText("Saldo disponível").assertIsDisplayed()
+            onNodeWithText("Patrimônio total").assertIsDisplayed()
 
             deposit("1000")
             onNodeWithText("Depósito realizado").assertIsDisplayed()
@@ -104,7 +106,7 @@ class UnconfirmedExitTest {
             onNodeWithText(UNCONFIRMED_EXIT_TEXT).assertIsDisplayed()
             onNodeWithText(UNCONFIRMED_EXIT_LEAVE).performClick()
             waitForIdle()
-            onAllNodesWithText("Avançar").assertCountEquals(0)
+            onAllNodesWithTag(ADVANCE_TAG).assertCountEquals(0)
 
             deposit("1000")
             onNodeWithText("Depósito realizado").assertIsDisplayed()
@@ -117,7 +119,7 @@ class UnconfirmedExitTest {
         onNodeWithText("Depositar").performClick()
         waitForIdle()
         onNodeWithTag(AMOUNT_FIELD_TAG).performTextInput(typed)
-        onNodeWithText("Avançar").performClick()
+        onNodeWithTag(ADVANCE_TAG).performClick()
         waitForIdle()
         onNodeWithText("Confirmar").performClick()
         waitForIdle()
