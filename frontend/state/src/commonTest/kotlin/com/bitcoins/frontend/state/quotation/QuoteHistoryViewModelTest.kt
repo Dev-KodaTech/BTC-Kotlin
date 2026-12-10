@@ -3,6 +3,10 @@ package com.bitcoins.frontend.state.quotation
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.cache.Freshness
+import com.bitcoins.frontend.state.cache.StaleCause
+import com.bitcoins.frontend.state.cache.TestCache
+import com.bitcoins.frontend.state.cache.TestCache.Companion.FETCHED_AT
 import com.bitcoins.frontend.state.home.FakeQuotationApi
 import com.bitcoins.frontend.state.identity.apiError
 import com.bitcoins.shared.constants.ErrorCode
@@ -26,12 +30,13 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class QuoteHistoryViewModelTest {
     private val api = FakeQuotationApi()
+    private val clock = TestCache()
     private lateinit var viewModel: QuoteHistoryViewModel
 
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = QuoteHistoryViewModel(api)
+        viewModel = QuoteHistoryViewModel(api, clock.cache)
     }
 
     @AfterTest
@@ -185,4 +190,107 @@ class QuoteHistoryViewModelTest {
             sell: String,
         ) = QuoteHistoryPointResponse(markAt = markAt, buyPrice = buy, sellPrice = sell)
     }
+
+    // Modo somente leitura (specs/002-ios-app data-model.md §2.2 chave `quoteHistory`, §2.3; US5).
+
+    @Test
+    fun successStoresTheHistoryAndIsFresh() =
+        runTest {
+            val history = QuoteHistoryResponse(listOf(at0800, at0810))
+            api.historyResult = ApiResult.Success(history)
+
+            viewModel.refresh()
+
+            assertEquals(
+                history,
+                clock.cache.quoteHistory
+                    .get()
+                    ?.value,
+            )
+            assertEquals(Freshness.Fresh, viewModel.state.value.freshness)
+        }
+
+    @Test
+    fun aNewViewModelStartsWithTheCachedHistory() =
+        runTest {
+            api.historyResult = ApiResult.Success(QuoteHistoryResponse(listOf(at0800, at0810)))
+            viewModel.refresh()
+            val shown = viewModel.state.value
+
+            val again = QuoteHistoryViewModel(api, clock.cache)
+
+            assertTrue(again.state.value.loaded)
+            assertEquals(shown.items, again.state.value.items)
+            assertEquals(shown.chart, again.state.value.chart)
+        }
+
+    @Test
+    fun offlineKeepsThePointsMarkedStale() =
+        runTest {
+            api.historyResult = ApiResult.Success(QuoteHistoryResponse(listOf(at0800, at0810)))
+            viewModel.refresh()
+            api.historyResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+
+            viewModel.refresh()
+
+            assertEquals(2, viewModel.state.value.items.size)
+            assertEquals(Freshness.Stale(FETCHED_AT, StaleCause.OFFLINE), viewModel.state.value.freshness)
+        }
+
+    @Test
+    fun platformFailuresMarkTheHistoryStaleWithCausePlatformUnavailable() =
+        runTest {
+            viewModel.refresh()
+            val failures =
+                listOf(
+                    ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
+                    ApiResult.UnexpectedResponse(502),
+                    apiError(ErrorCode.SERVICE_UNAVAILABLE),
+                    apiError(ErrorCode.INTERNAL_ERROR),
+                )
+            for (failure in failures) {
+                api.historyResult = failure
+
+                viewModel.refresh()
+
+                assertEquals(
+                    Freshness.Stale(FETCHED_AT, StaleCause.PLATFORM_UNAVAILABLE),
+                    viewModel.state.value.freshness,
+                    "$failure",
+                )
+            }
+        }
+
+    @Test
+    fun withoutCacheTheHistoryIsUnavailable() =
+        runTest {
+            api.historyResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+
+            viewModel.refresh()
+
+            assertEquals(Freshness.Unavailable(StaleCause.PLATFORM_UNAVAILABLE), viewModel.state.value.freshness)
+        }
+
+    @Test
+    fun anUnreadablePointIsNotStoredAndCountsAsPlatformUnavailable() =
+        runTest {
+            api.historyResult =
+                ApiResult.Success(QuoteHistoryResponse(listOf(at0800.copy(buyPrice = "abc"))))
+
+            viewModel.refresh()
+
+            assertNull(clock.cache.quoteHistory.get())
+            assertEquals(Freshness.Unavailable(StaleCause.PLATFORM_UNAVAILABLE), viewModel.state.value.freshness)
+        }
+
+    @Test
+    fun anApiRefusalNeverStoresTheHistory() =
+        runTest {
+            api.historyResult = apiError(ErrorCode.UNAUTHENTICATED)
+
+            viewModel.refresh()
+
+            assertNull(clock.cache.quoteHistory.get())
+            assertEquals(Freshness.Fresh, viewModel.state.value.freshness)
+        }
 }

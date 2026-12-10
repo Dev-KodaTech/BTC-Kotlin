@@ -15,9 +15,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -66,6 +68,10 @@ class OperationCallbacks(
     val onSessionExpired: () -> Unit,
     /** "Conferir extrato" depois de uma operação sem resposta conclusiva (FR-026). */
     val onCheckStatement: () -> Unit,
+    /** Guarda do voltar, armada enquanto a operação está sem resposta conclusiva (FR-026). */
+    val exitGuard: ExitGuard = ExitGuard(),
+    /** Sai da tela de operação depois do aviso de operação não confirmada. */
+    val onExit: () -> Unit = {},
 )
 
 /**
@@ -79,7 +85,10 @@ class OperationCallbacks(
  *    desabilitada pela moldura (FR-026a).
  * 4. Resultado: [confirmation] na operação concluída; a mensagem da recusa com o valor mantido; ou,
  *    sem resposta conclusiva, o aviso de que a operação pode ter sido efetivada, com "Tentar de novo"
- *    (mesmo valor e mesma chave) e "Conferir extrato" (FR-025, FR-026).
+ *    (mesmo valor e mesma chave) e "Conferir extrato" (FR-025, FR-026). Nesse estado, voltar (pela
+ *    barra ou pelo gesto) pergunta antes de sair: "A operação pode ter sido efetivada. Confira saldo e
+ *    extrato antes de repetir." ([ExitGuard]). Sair por esse aviso chama [onAbandon], que descarta a
+ *    chave do pedido abandonado: o mesmo valor depois é outra intenção (FR-025).
  *
  * Com `UNAUTHENTICATED` no envio, a sessão é encerrada com o aviso, e a navegação guiada pela sessão
  * leva ao login: esta tela não navega.
@@ -90,6 +99,7 @@ fun OperationScaffold(
     connectivity: Connectivity,
     onAmountChange: (String) -> Unit,
     onSubmit: () -> Unit,
+    onAbandon: () -> Unit,
     callbacks: OperationCallbacks,
     modifier: Modifier = Modifier,
     reference: @Composable ColumnScope.() -> Unit = {},
@@ -101,6 +111,7 @@ fun OperationScaffold(
     var requiresNetwork by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(online) { if (online) requiresNetwork = false }
     FollowSubmission(form, callbacks)
+    GuardUnconfirmedExit(form, onAbandon, callbacks)
     // O teclado decimal do iOS não tem tecla de concluir: Avançar o fecha antes da folha.
     val focusManager = LocalFocusManager.current
     val advance = {
@@ -154,6 +165,58 @@ fun OperationScaffold(
                 onSubmit()
             },
             onCancel = { sheetAmount = null },
+        )
+    }
+}
+
+/**
+ * Operação sem resposta conclusiva: arma a [ExitGuard], consome o gesto de voltar pedindo o aviso e
+ * mostra o aviso quando o cliente pede para sair (FR-026).
+ */
+@Composable
+private fun GuardUnconfirmedExit(
+    form: OperationForm,
+    onAbandon: () -> Unit,
+    callbacks: OperationCallbacks,
+) {
+    val guard = callbacks.exitGuard
+    val armed = form.outcome == OperationOutcome.UNCONFIRMED && !form.submitting
+    DisposableEffect(guard, armed) {
+        guard.armed = armed
+        onDispose {
+            guard.armed = false
+            guard.requested = false
+        }
+    }
+    if (armed) {
+        NavigationBackHandler(
+            state = rememberNavigationEventState(NavigationEventInfo.None),
+            isBackEnabled = true,
+            onBackCompleted = { guard.requested = true },
+        )
+    }
+    if (armed && guard.requested) {
+        AlertDialog(
+            onDismissRequest = { guard.requested = false },
+            title = { Text(UNCONFIRMED_EXIT_TITLE) },
+            text = { Text(UNCONFIRMED_EXIT_TEXT) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        guard.requested = false
+                        guard.armed = false
+                        onAbandon()
+                        callbacks.onExit()
+                    },
+                    modifier = Modifier.heightIn(min = MinTouchTarget),
+                ) { Text(UNCONFIRMED_EXIT_LEAVE) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { guard.requested = false },
+                    modifier = Modifier.heightIn(min = MinTouchTarget),
+                ) { Text(UNCONFIRMED_EXIT_STAY) }
+            },
         )
     }
 }

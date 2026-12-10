@@ -37,7 +37,7 @@ Expired ──start(login ok)──▶ Active
   voltar ao primeiro plano e no instante exato de `expiresAt` enquanto o aplicativo está em primeiro
   plano (`SessionExpiryWatcher`, novo, seção 1.3).
 - Não há renovação, refresh token nem aviso prévio (FR-016, FR-017).
-- `SessionStore.expire(notice: String? = null)` preenche `Expired.notice`; a recusa `UNAUTHENTICATED` vinda do `ApiClient` e `checkExpiry()` chamam `expire()` sem motivo. Uma chamada com motivo sobrescreve um `Expired(null)` anterior. `SessionScope` (seção 4) não apaga o motivo: ele vive no `SessionState`, não no storage nem no cache. `FollowSession` é o único ponto que navega para o login e leva `notice` consigo.
+- `SessionStore.expire(notice: String? = null)` preenche `Expired.notice`; a recusa `UNAUTHENTICATED` vinda do `ApiClient` e `checkExpiry()` chamam `expire()` sem motivo. Uma chamada com motivo sobrescreve um `Expired(null)` anterior. `SessionScope` (seção 4) não apaga o motivo: ele vive no `SessionState`, não no storage nem no cache. `rememberVisit` (`ios-ui`, `Visit.kt`) é o único ponto que leva ao login por fim de sessão e leva `notice` consigo: troca a navegação e o `ViewModelStore` da passagem, descartando o estado guardado das abas (T117).
 
 ### 1.2 `SessionStorage` e `InMemorySessionStorage` (porta existente; implementação **nova**)
 
@@ -183,10 +183,13 @@ Digitação ──avança (rede presente)──▶ Confirmação (folha) ──C
 
 - "Em envio" é o único estado em que `BackHandler`, o gesto de voltar e a troca de aba estão
   desabilitados (FR-026a).
-- Uma nova intenção (outro valor, ou o mesmo valor após conclusão) recebe chave nova (FR-025).
+- Uma nova intenção (outro valor, ou o mesmo valor após conclusão ou abandono) recebe chave nova (FR-025).
+- Abandono: "Sair" no aviso de operação não confirmada chama `abandon()` do ViewModel da operação antes
+  de fechar a tela, e ele descarta a chave do pedido mostrado como não confirmado
+  (`PendingRequests.conclude`); as chaves pendentes de outros valores continuam guardadas (T118).
 - Sessão expirada com pedido pendente: a tela de operação, ao receber `ApiFailure(UNAUTHENTICATED)`
   durante `submitting`, chama `sessionStore.expire(notice = UiMessages.expiredWithPendingOperation)`;
-  `SessionScope` descarta a chave e `FollowSession` leva a `Login(expired = true, notice)`. A tela de
+  `SessionScope` descarta a chave e `rememberVisit` leva a `Login(expired = true, notice)`. A tela de
   operação **não navega**. "Sair" com pedido pendente: idem via `logout()`, após o `AlertDialog` de
   aviso (Edge Cases).
 

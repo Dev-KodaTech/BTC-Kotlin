@@ -4,6 +4,7 @@ import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.FakeAccountApi
+import com.bitcoins.frontend.state.cache.TestCache
 import com.bitcoins.frontend.state.identity.apiError
 import com.bitcoins.frontend.state.trading.FakeTradingApi
 import com.bitcoins.shared.constants.ErrorCode
@@ -27,7 +28,7 @@ class HomeQuoteStateTest {
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = HomeViewModel(FakeAccountApi(), quotes, FakeTradingApi())
+        viewModel = HomeViewModel(FakeAccountApi(), quotes, FakeTradingApi(), TestCache().cache)
     }
 
     @AfterTest

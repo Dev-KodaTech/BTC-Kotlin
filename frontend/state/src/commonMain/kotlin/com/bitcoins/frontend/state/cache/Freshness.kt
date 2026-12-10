@@ -1,6 +1,8 @@
 package com.bitcoins.frontend.state.cache
 
+import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.NetworkFailureCause
+import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.formatting.BrFormat
 import kotlin.time.Instant
 
@@ -49,3 +51,41 @@ fun NetworkFailureCause.toStaleCause(): StaleCause =
 
 /** Instante de obtenção como a tela o mostra: `dd/MM/aaaa HH:mm` em America/Sao_Paulo. */
 fun Instant.asFetchedAt(): String = BrFormat.dateTime(this)
+
+/**
+ * Causa do modo somente leitura de uma consulta que não trouxe o valor: falha de transporte (com a
+ * causa informada pelo `ApiClient`), resposta fora do contrato ou recusa do servidor
+ * (`SERVICE_UNAVAILABLE`, `INTERNAL_ERROR`). `null` no sucesso e nas recusas que a tela trata como
+ * resposta (data-model.md §2.2 Leitura, §2.3 `StaleCause`).
+ */
+fun ApiResult<*>.staleCause(): StaleCause? =
+    when (this) {
+        is ApiResult.NetworkFailure -> {
+            cause.toStaleCause()
+        }
+
+        is ApiResult.UnexpectedResponse -> {
+            StaleCause.PLATFORM_UNAVAILABLE
+        }
+
+        is ApiResult.ApiFailure -> {
+            if (error.code == ErrorCode.SERVICE_UNAVAILABLE || error.code == ErrorCode.INTERNAL_ERROR) {
+                StaleCause.PLATFORM_UNAVAILABLE
+            } else {
+                null
+            }
+        }
+
+        is ApiResult.Success -> {
+            null
+        }
+    }
+
+/**
+ * Defasagem de uma consulta que falhou por [cause]: [Freshness.Stale] com o instante do valor mais
+ * antigo que a tela continua mostrando ([fetchedAt]), ou [Freshness.Unavailable] sem valor nenhum.
+ */
+fun freshnessAfterFailure(
+    fetchedAt: Instant?,
+    cause: StaleCause,
+): Freshness = fetchedAt?.let { Freshness.Stale(it.asFetchedAt(), cause) } ?: Freshness.Unavailable(cause)

@@ -2,10 +2,10 @@ package com.bitcoins.frontend.iosui.identity
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -15,7 +15,7 @@ import com.bitcoins.frontend.core.components.ErrorNotice
 import com.bitcoins.frontend.core.components.PasswordField
 import com.bitcoins.frontend.core.components.PrimaryButton
 import com.bitcoins.frontend.core.components.TextInputField
-import com.bitcoins.frontend.iosui.common.LoginTiming
+import com.bitcoins.frontend.core.theme.MinTouchTarget
 import com.bitcoins.frontend.state.identity.LoginViewModel
 
 /**
@@ -31,11 +31,8 @@ fun LoginScreen(
     notice: String?,
     onGoToRegister: () -> Unit,
     modifier: Modifier = Modifier,
-    timing: LoginTiming? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // SC-002: o envio começa quando o pedido sai (validação local aprovada), não no toque.
-    LaunchedEffect(state.submitting) { if (state.submitting) timing?.loginSent() }
     FormScreen(title = "Entrar", subtitle = "Acesse sua conta para continuar.", modifier = modifier) {
         if (expired || notice != null || state.error != null) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -65,7 +62,11 @@ fun LoginScreen(
             revealToggle = true,
         )
         PrimaryButton(text = "Entrar", onClick = viewModel::submit, loading = state.submitting)
-        TextButton(onClick = onGoToRegister, enabled = !state.submitting) { Text("Ainda não tem conta? Cadastre-se") }
+        TextButton(
+            onClick = onGoToRegister,
+            enabled = !state.submitting,
+            modifier = Modifier.heightIn(min = MinTouchTarget),
+        ) { Text("Ainda não tem conta? Cadastre-se") }
     }
 }
 

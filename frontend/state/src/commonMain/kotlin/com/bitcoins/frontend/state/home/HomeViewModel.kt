@@ -7,6 +7,11 @@ import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.QuotationApi
 import com.bitcoins.frontend.data.TradingApi
 import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.cache.Freshness
+import com.bitcoins.frontend.state.cache.ReadCache
+import com.bitcoins.frontend.state.cache.StaleCause
+import com.bitcoins.frontend.state.cache.freshnessAfterFailure
+import com.bitcoins.frontend.state.cache.staleCause
 import com.bitcoins.frontend.state.formatDate
 import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.shared.constants.ErrorCode
@@ -18,12 +23,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Instant
 
 /**
  * Estado da tela inicial. [balance] já formatado em reais; `null` enquanto não houver saldo lido.
  * [balanceAmount] é o mesmo saldo no formato neutro da API, para compor o patrimônio do dashboard.
  * [loading] e [error] dizem respeito ao saldo; a cotação e o volume do dia têm estado próprio em
- * [quote] e [volume].
+ * [quote] e [volume]. [freshness] diz se o que a tela mostra veio da última leitura ou da cópia local
+ * (modo somente leitura; specs/002-ios-app data-model.md §2.3).
  */
 data class HomeUiState(
     val loading: Boolean = false,
@@ -32,6 +39,7 @@ data class HomeUiState(
     val error: String? = null,
     val quote: QuoteUiState = QuoteUiState.Loading,
     val volume: VolumeUiState = VolumeUiState.Loading,
+    val freshness: Freshness = Freshness.Fresh,
 )
 
 /** Volume do dia na plataforma (US8). */
@@ -77,14 +85,72 @@ sealed interface QuoteUiState {
  * recém-feito. Em falha, mantém o último saldo lido; a cotação anterior também é mantida em falha de
  * transporte, mas não quando a API informa que não há cotação disponível; o volume anterior é mantido
  * em qualquer falha, pois traz a data a que se refere.
+ *
+ * Cada leitura bem-sucedida é gravada em [cache]; um novo ViewModel começa com os valores gravados, e
+ * em falha de transporte ou do servidor a tela continua com eles, marcados como possivelmente
+ * defasados ([HomeUiState.freshness]; specs/002-ios-app data-model.md §2.2 e §2.3).
  */
 class HomeViewModel(
     private val accountApi: AccountApi,
     private val quotationApi: QuotationApi,
     private val tradingApi: TradingApi,
+    private val cache: ReadCache,
 ) : ViewModel() {
-    private val mutableState = MutableStateFlow(HomeUiState())
+    private val mutableState = MutableStateFlow(cachedState())
     val state: StateFlow<HomeUiState> = mutableState.asStateFlow()
+
+    /** Partes da tela cuja última leitura falhou por transporte ou servidor, com a causa. */
+    private val failures = mutableMapOf<Part, StaleCause>()
+
+    private enum class Part { BALANCE, QUOTE, VOLUME }
+
+    private fun cachedState(): HomeUiState {
+        val balance = cache.balance.get()?.value
+        return HomeUiState(
+            balance = balance?.let { BrFormat.reais(it.balance) },
+            balanceAmount = balance?.balance,
+            quote =
+                cache.quote
+                    .get()
+                    ?.value
+                    ?.toQuoteUiState() ?: QuoteUiState.Loading,
+            volume =
+                cache.dailyVolume
+                    .get()
+                    ?.value
+                    ?.toVolumeUiState() ?: VolumeUiState.Loading,
+        )
+    }
+
+    /** Registra o desfecho da leitura de [part]; recusas que não são do servidor não mudam nada. */
+    private fun record(
+        part: Part,
+        result: ApiResult<*>,
+    ) {
+        val cause = result.staleCause()
+        when {
+            result is ApiResult.Success -> failures.remove(part)
+
+            cause != null -> failures[part] = cause
+
+            // A API respondeu (sem cotação, por exemplo): a parte não está defasada.
+            else -> failures.remove(part)
+        }
+    }
+
+    /** Defasagem da tela: o valor mais antigo ainda exibido dá o instante. */
+    private fun freshness(): Freshness {
+        if (failures.isEmpty()) return Freshness.Fresh
+        val cause = if (StaleCause.OFFLINE in failures.values) StaleCause.OFFLINE else StaleCause.PLATFORM_UNAVAILABLE
+        return freshnessAfterFailure(failures.keys.mapNotNull(::fetchedAt).minOrNull(), cause)
+    }
+
+    private fun fetchedAt(part: Part): Instant? =
+        when (part) {
+            Part.BALANCE -> cache.balance.get()?.fetchedAt
+            Part.QUOTE -> cache.quote.get()?.fetchedAt
+            Part.VOLUME -> cache.dailyVolume.get()?.fetchedAt
+        }
 
     fun refresh() {
         mutableState.update { it.copy(loading = true) }
@@ -95,8 +161,10 @@ class HomeViewModel(
 
     private suspend fun refreshBalance() {
         val result = accountApi.balance()
+        if (result is ApiResult.Success) cache.balance.put(result.value)
+        record(Part.BALANCE, result)
         mutableState.update { current ->
-            val done = current.copy(loading = false)
+            val done = current.copy(loading = false, freshness = freshness())
             when (result) {
                 is ApiResult.Success -> {
                     done.copy(
@@ -119,6 +187,8 @@ class HomeViewModel(
 
     private suspend fun refreshQuote() {
         val result = quotationApi.current()
+        if (result is ApiResult.Success) cache.quote.put(result.value)
+        record(Part.QUOTE, result)
         mutableState.update { current ->
             val previous = current.quote as? QuoteUiState.Available
             val quote =
@@ -140,12 +210,14 @@ class HomeViewModel(
                         previous ?: QuoteUiState.Unavailable(UiMessages.transportFailure(result).orEmpty())
                     }
                 }
-            current.copy(quote = quote)
+            current.copy(quote = quote, freshness = freshness())
         }
     }
 
     private suspend fun refreshVolume() {
         val result = tradingApi.dailyVolume()
+        if (result is ApiResult.Success) cache.dailyVolume.put(result.value)
+        record(Part.VOLUME, result)
         mutableState.update { current ->
             val previous = current.volume as? VolumeUiState.Available
             val volume =
@@ -162,7 +234,7 @@ class HomeViewModel(
                         previous ?: VolumeUiState.Unavailable(UiMessages.transportFailure(result).orEmpty())
                     }
                 }
-            current.copy(volume = volume)
+            current.copy(volume = volume, freshness = freshness())
         }
     }
 }

@@ -92,6 +92,29 @@ ficam em `backend/bootstrap/src/test/kotlin/com/bitcoins/bootstrap/system/` e co
 caixa e a conservação de bitcoin (SC-002, SC-003), o isolamento entre clientes (SC-004), operações
 simultâneas (FR-052) e a fonte de cotação fora do ar (SC-006).
 
+## Aplicativo iOS (macOS)
+
+O aplicativo iOS vive dentro do build `frontend` (módulos `ios-ui`, `ios-app` e o projeto Xcode em
+`frontend/iosApp`), com Compose Multiplatform e Material 3 ([ADR 0008](docs/adr/0008-ios-dentro-do-build-frontend-com-material-3.md)).
+Ele consome a mesma API da plataforma, sem mudança no contrato.
+
+Pré-requisitos: macOS 15.6 ou superior, Xcode 26.3, um Apple ID (assinatura gratuita com
+Personal Team) e JDK 21 ou superior.
+
+> **Mac Intel × Apple Silicon**: o Compose Multiplatform não publica o alvo `iosX64`. Em Mac Intel
+> (`uname -m` → `x86_64`) o aplicativo roda só no aparelho físico, e os testes no simulador rodam no
+> job `ios` do CI. Em Apple Silicon (`arm64`) há simulador e aparelho.
+
+```bash
+cd frontend
+./gradlew :ios-app:linkDebugFrameworkIosArm64      # framework do aparelho (qualquer Mac)
+# Apple Silicon: testes no simulador
+./gradlew :core:iosSimulatorArm64Test :data:iosSimulatorArm64Test :state:iosSimulatorArm64Test :ios-ui:iosSimulatorArm64Test
+```
+
+Endereço da API, assinatura, execução no aparelho e validação completa:
+[specs/002-ios-app/quickstart.md](specs/002-ios-app/quickstart.md).
+
 ## Teste de carga (SC-009)
 
 Simulação Gatling com 1.000 clientes simultâneos, sempre contra o simulador da fonte:
@@ -110,14 +133,17 @@ simulação roda por acionamento manual do workflow `backend`.
 ## CI
 
 Um workflow por pasta (`.github/workflows/`), com filtro de caminhos: alinhamento de versões, lint,
-testes e build. Na `main`, `backend` e `frontend` publicam as imagens no GitHub Container Registry
+testes e build. O workflow `frontend` tem também o job `ios` (macOS, Xcode 26.3): lint, testes no
+simulador de `core`, `data`, `state`, `ios-ui` e `shared`, framework do aplicativo e `xcodebuild` do
+projeto sem assinatura. Na `main`, `backend` e `frontend` publicam as imagens no GitHub Container Registry
 (`ghcr.io/<repositório>/backend` e `.../frontend`). Não há deploy.
 
 ## Documentação
 
 - Guia de validação de ponta a ponta: [specs/001-bitcoin-investment-platform/quickstart.md](specs/001-bitcoin-investment-platform/quickstart.md)
 - Contrato REST: [openapi.yaml](specs/001-bitcoin-investment-platform/contracts/openapi.yaml) e [errors.md](specs/001-bitcoin-investment-platform/contracts/errors.md)
-- Decisões: [docs/adr/](docs/adr/)
+- Guia do aplicativo iOS: [specs/002-ios-app/quickstart.md](specs/002-ios-app/quickstart.md)
+- Decisões: [docs/adr/](docs/adr/), inclusive o [ADR 0008](docs/adr/0008-ios-dentro-do-build-frontend-com-material-3.md) (iOS dentro do build `frontend`, com Material 3)
 
 ## Termos de uso da fonte de cotação
 

@@ -3,8 +3,10 @@ package com.bitcoins.frontend.state.trading
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.BrInput
+import com.bitcoins.frontend.state.OperationOutcome
 import com.bitcoins.frontend.state.UiMessages
 import com.bitcoins.frontend.state.account.FakeAccountApi
+import com.bitcoins.frontend.state.cache.TestCache
 import com.bitcoins.frontend.state.home.FakeQuotationApi
 import com.bitcoins.frontend.state.home.QuoteUiState
 import com.bitcoins.frontend.state.identity.MemorySessionStorage
@@ -13,6 +15,7 @@ import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.constants.FieldErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
+import com.bitcoins.shared.contracts.BalanceResponse
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -36,12 +39,13 @@ class SaleViewModelTest {
     private val storage = MemorySessionStorage()
     private var customer: String? = "ana@exemplo.com"
     private val pending = PendingRequests(storage, { customer }) { "chave-${generatedKeys++}" }
+    private val clock = TestCache()
     private lateinit var viewModel: SaleViewModel
 
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = SaleViewModel(trading, accounts, quotes, pending)
+        viewModel = SaleViewModel(trading, accounts, quotes, pending, clock.cache)
     }
 
     @AfterTest
@@ -300,6 +304,7 @@ class SaleViewModelTest {
                     accounts,
                     quotes,
                     PendingRequests(storage, { customer }) { "chave-${generatedKeys++}" },
+                    clock.cache,
                 )
             again.onAmountChange("100,00")
             trading.saleResult = ApiResult.Success(FakeTradingApi.sale)
@@ -319,13 +324,13 @@ class SaleViewModelTest {
             viewModel.submit()
 
             customer = "bruno@exemplo.com"
-            val bruno = SaleViewModel(trading, accounts, quotes, pending)
+            val bruno = SaleViewModel(trading, accounts, quotes, pending, clock.cache)
             bruno.onAmountChange("100")
             trading.saleResult = ApiResult.Success(FakeTradingApi.sale)
             bruno.submit()
 
             customer = "ana@exemplo.com"
-            val ana = SaleViewModel(trading, accounts, quotes, pending)
+            val ana = SaleViewModel(trading, accounts, quotes, pending, clock.cache)
             ana.onAmountChange("100")
             ana.submit()
 
@@ -425,5 +430,199 @@ class SaleViewModelTest {
 
             assertEquals(1, trading.saleRequests.size)
             assertEquals(false, viewModel.state.value.submitting)
+        }
+
+    // Resultado do envio para a tela de operação (specs/002-ios-app/data-model.md §5; FR-025, FR-026)
+
+    @Test
+    fun anInconclusiveAnswerLeavesTheSaleUnconfirmedAndTheRetrySendsTheSameKeyAndAmount() =
+        runTest {
+            inconclusiveResults().forEach { failure ->
+                trading.saleKeys.clear()
+                trading.saleRequests.clear()
+                viewModel.onAmountChange("100,00")
+                trading.saleResult = failure
+                viewModel.submit()
+
+                assertEquals(OperationOutcome.UNCONFIRMED, viewModel.state.value.outcome, "$failure")
+                assertEquals("100,00", viewModel.state.value.amount, "$failure")
+
+                viewModel.submit()
+
+                assertEquals(OperationOutcome.UNCONFIRMED, viewModel.state.value.outcome, "$failure")
+                assertEquals(listOf(AmountRequest("100.00"), AmountRequest("100.00")), trading.saleRequests)
+                assertEquals(trading.saleKeys[0], trading.saleKeys[1], "$failure")
+
+                trading.saleResult = ApiResult.Success(FakeTradingApi.sale)
+                viewModel.submit()
+                assertEquals(OperationOutcome.CONFIRMED, viewModel.state.value.outcome, "$failure")
+            }
+        }
+
+    @Test
+    fun afterAConclusiveAnswerTheSameAmountIsANewIntentWithANewKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+            assertEquals(OperationOutcome.CONFIRMED, viewModel.state.value.outcome)
+
+            viewModel.onAmountChange("100")
+            trading.saleResult = apiError(ErrorCode.AMOUNT_EXCEEDS_POSITION)
+            viewModel.submit()
+            assertEquals(OperationOutcome.REFUSED, viewModel.state.value.outcome)
+            assertEquals("100", viewModel.state.value.amount)
+
+            viewModel.onAmountChange("100")
+            trading.saleResult = ApiResult.Success(FakeTradingApi.sale)
+            viewModel.submit()
+
+            assertEquals(listOf("chave-0", "chave-1", "chave-2"), trading.saleKeys)
+        }
+
+    /** "Sair" no aviso de operação não confirmada abandona o pedido: o mesmo valor depois é outra intenção (FR-025). */
+    @Test
+    fun abandoningAnUnconfirmedRequestMakesTheSameAmountANewIntentWithANewKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            trading.saleResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+            viewModel.submit()
+            assertEquals(OperationOutcome.UNCONFIRMED, viewModel.state.value.outcome)
+
+            viewModel.abandon()
+            viewModel.onAmountChange("100")
+            trading.saleResult = ApiResult.Success(FakeTradingApi.sale)
+            viewModel.submit()
+
+            assertEquals(listOf("chave-0", "chave-1"), trading.saleKeys)
+        }
+
+    @Test
+    fun abandoningDiscardsOnlyTheUnconfirmedRequestOnScreen() =
+        runTest {
+            trading.saleResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+            viewModel.onAmountChange("200")
+            viewModel.submit()
+
+            viewModel.abandon()
+            trading.saleResult = ApiResult.Success(FakeTradingApi.sale)
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+            viewModel.onAmountChange("200")
+            viewModel.submit()
+
+            // O pedido de 100 continua pendente (mesma chave); o de 200, abandonado, é outra intenção.
+            assertEquals(listOf("chave-0", "chave-1", "chave-0", "chave-2"), trading.saleKeys)
+        }
+
+    @Test
+    fun anExpiredSessionDuringTheSubmissionIsReportedAsSuch() =
+        runTest {
+            viewModel.onAmountChange("100")
+            trading.saleResult = apiError(ErrorCode.UNAUTHENTICATED)
+
+            viewModel.submit()
+
+            assertEquals(OperationOutcome.SESSION_EXPIRED, viewModel.state.value.outcome)
+            assertEquals("100", viewModel.state.value.amount)
+        }
+
+    @Test
+    fun typingOrSubmittingAgainClearsThePreviousOutcome() =
+        runTest {
+            viewModel.onAmountChange("100")
+            trading.saleResult = apiError(ErrorCode.SERVICE_UNAVAILABLE)
+            viewModel.submit()
+
+            viewModel.onAmountChange("150")
+            assertNull(viewModel.state.value.outcome)
+
+            val gate = CompletableDeferred<Unit>()
+            trading.gate = gate
+            viewModel.submit()
+            assertNull(viewModel.state.value.outcome)
+            gate.complete(Unit)
+        }
+
+    private fun inconclusiveResults() =
+        listOf(
+            ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
+            ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE),
+            ApiResult.UnexpectedResponse(502),
+            apiError(ErrorCode.OPERATION_IN_PROGRESS),
+            apiError(ErrorCode.SERVICE_UNAVAILABLE),
+            apiError(ErrorCode.INTERNAL_ERROR),
+        )
+
+    // Cópia local para leitura (specs/002-ios-app data-model.md §2.2; US5).
+
+    @Test
+    fun theBalanceAndQuoteReadAreStoredForReadOnlyMode() =
+        runTest {
+            viewModel.refresh()
+
+            assertEquals(
+                BalanceResponse("1234.56"),
+                clock.cache.balance
+                    .get()
+                    ?.value,
+            )
+            assertEquals(
+                FakeQuotationApi.fresh,
+                clock.cache.quote
+                    .get()
+                    ?.value,
+            )
+        }
+
+    @Test
+    fun aConfirmedOperationStoresTheNewBalance() =
+        runTest {
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+
+            assertEquals(
+                BalanceResponse(FakeTradingApi.sale.balance),
+                clock.cache.balance
+                    .get()
+                    ?.value,
+            )
+        }
+
+    @Test
+    fun theOperationNeverReadsTheCache() =
+        runTest {
+            clock.cache.balance.put(BalanceResponse("9999.00"))
+            clock.cache.quote.put(FakeQuotationApi.fresh)
+            val fresh = SaleViewModel(trading, accounts, quotes, pending, clock.cache)
+            assertNull(fresh.state.value.balance)
+            assertEquals(QuoteUiState.Loading, fresh.state.value.quote)
+            trading.saleResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+            fresh.onAmountChange("100")
+
+            fresh.submit()
+
+            // Sem resposta da API, a operação fica "não confirmada"; nada vem do cache.
+            assertEquals(OperationOutcome.UNCONFIRMED, fresh.state.value.outcome)
+            assertEquals(SaleViewModel.UNCONFIRMED, fresh.state.value.error)
+            assertNull(fresh.state.value.confirmation)
+            assertNull(fresh.state.value.balance)
+        }
+
+    @Test
+    fun aRefusedOperationAndAFailedReadStoreNothing() =
+        runTest {
+            accounts.balanceResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+            quotes.result = apiError(ErrorCode.QUOTE_UNAVAILABLE)
+            viewModel.refresh()
+            trading.saleResult = apiError(ErrorCode.QUOTE_UNAVAILABLE)
+            viewModel.onAmountChange("100")
+
+            viewModel.submit()
+
+            assertNull(clock.cache.balance.get())
+            assertNull(clock.cache.quote.get())
         }
 }

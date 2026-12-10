@@ -16,22 +16,30 @@ import com.bitcoins.frontend.state.platform.Connectivity
 import com.bitcoins.frontend.state.platform.refreshTriggers
 import com.bitcoins.frontend.state.session.InMemorySessionStorage
 import com.bitcoins.frontend.state.session.PendingRequests
+import com.bitcoins.frontend.state.session.SessionScope
 import com.bitcoins.frontend.state.session.SessionStore
 import com.bitcoins.shared.contracts.AmountRequest
 import com.bitcoins.shared.contracts.BalanceResponse
 import com.bitcoins.shared.contracts.CustomerResponse
 import com.bitcoins.shared.contracts.DailyVolumeResponse
 import com.bitcoins.shared.contracts.DepositResponse
+import com.bitcoins.shared.contracts.InvestmentResponse
+import com.bitcoins.shared.contracts.LedgerEntryResponse
 import com.bitcoins.shared.contracts.LoginRequest
 import com.bitcoins.shared.contracts.LoginResponse
+import com.bitcoins.shared.contracts.MovementType
 import com.bitcoins.shared.contracts.PositionResponse
 import com.bitcoins.shared.contracts.PurchaseResponse
 import com.bitcoins.shared.contracts.QuoteHistoryResponse
 import com.bitcoins.shared.contracts.QuoteResponse
+import com.bitcoins.shared.contracts.RedemptionResponse
 import com.bitcoins.shared.contracts.RegisterCustomerRequest
+import com.bitcoins.shared.contracts.ReinvestmentResponse
 import com.bitcoins.shared.contracts.SaleResponse
 import com.bitcoins.shared.contracts.StatementResponse
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.time.Clock
@@ -39,11 +47,41 @@ import kotlin.time.Instant
 
 // APIs falsas em memória para os testes de interface (specs/002-ios-app/research.md R-07). Cada
 // operação registra a chave `Idempotency-Key` recebida; `hold` segura a próxima resposta até ser
-// completado, para ver a tela durante o envio; `nextFailure` responde uma vez com a falha dada.
+// completado, para ver a tela durante o envio; `nextFailure` responde uma vez com a falha dada;
+// `holdReads` segura as leituras (extrato e posição) até ser completado.
 
-/** Saldo em centavos compartilhado entre a conta e a negociação, como no backend. */
+/**
+ * Saldo em centavos e movimentações compartilhados entre a conta e a negociação, como no backend.
+ * [entries] fica na ordem em que as operações aconteceram; o extrato as devolve da mais recente
+ * para a mais antiga.
+ */
 class FakeLedger {
     var balanceCents: Long = 0
+    val entries = mutableListOf<LedgerEntryResponse>()
+
+    fun record(
+        type: MovementType,
+        operationId: String,
+        brlAmount: String,
+        btcQuantity: String? = null,
+        price: String? = null,
+        investmentId: String? = null,
+        sourceInvestmentId: String? = null,
+    ) {
+        entries +=
+            LedgerEntryResponse(
+                id = "e-${entries.size + 1}",
+                type = type,
+                occurredAt = OCCURRED_AT,
+                operationId = operationId,
+                // `BrlAmount` do contrato (openapi.yaml): sempre 2 casas, como o backend devolve.
+                brlAmount = reais(cents(brlAmount)),
+                btcQuantity = btcQuantity,
+                price = price,
+                investmentId = investmentId,
+                sourceInvestmentId = sourceInvestmentId,
+            )
+    }
 
     fun balance(): String = reais(balanceCents)
 
@@ -101,6 +139,7 @@ class FakeAccountApi(
     val depositRequests = mutableListOf<AmountRequest>()
     val depositKeys = mutableListOf<String>()
     var hold: CompletableDeferred<Unit>? = null
+    var holdReads: CompletableDeferred<Unit>? = null
     var nextFailure: ApiResult<DepositResponse>? = null
     private val executed = mutableMapOf<String, DepositResponse>()
 
@@ -121,6 +160,7 @@ class FakeAccountApi(
         val response =
             executed.getOrPut(idempotencyKey) {
                 ledger.add(request.amount.orEmpty())
+                ledger.record(MovementType.DEPOSIT, "op-$idempotencyKey", request.amount.orEmpty())
                 DepositResponse(
                     operationId = "op-$idempotencyKey",
                     amount = request.amount.orEmpty(),
@@ -136,7 +176,13 @@ class FakeAccountApi(
         to: String?,
         page: Int,
         size: Int,
-    ): ApiResult<StatementResponse> = ApiResult.Success(StatementResponse(emptyList(), page, size, 0, 0))
+    ): ApiResult<StatementResponse> {
+        holdReads?.await()
+        val entries = ledger.entries.reversed()
+        val pageItems = entries.drop(page * size).take(size)
+        val totalPages = (entries.size + size - 1) / size
+        return ApiResult.Success(StatementResponse(pageItems, page, size, entries.size.toLong(), totalPages))
+    }
 }
 
 class FakeQuotationApi : QuotationApi {
@@ -154,8 +200,15 @@ class FakeTradingApi(
     val purchaseRequests = mutableListOf<AmountRequest>()
     val purchaseKeys = mutableListOf<String>()
     var hold: CompletableDeferred<Unit>? = null
+    var holdReads: CompletableDeferred<Unit>? = null
     var nextFailure: ApiResult<PurchaseResponse>? = null
+    val saleRequests = mutableListOf<AmountRequest>()
+    val saleKeys = mutableListOf<String>()
+
+    /** Investimentos abertos, do mais antigo para o mais recente, como a posição da API. */
+    val investments = mutableListOf<InvestmentResponse>()
     private val executed = mutableMapOf<String, PurchaseResponse>()
+    private val executedSales = mutableMapOf<String, SaleResponse>()
 
     override suspend fun purchase(
         request: AmountRequest,
@@ -171,6 +224,24 @@ class FakeTradingApi(
         val response =
             executed.getOrPut(idempotencyKey) {
                 ledger.subtract(request.amount.orEmpty())
+                ledger.record(
+                    MovementType.PURCHASE,
+                    "op-$idempotencyKey",
+                    request.amount.orEmpty(),
+                    btcQuantity = PURCHASED_BTC,
+                    price = QUOTE.sellPrice,
+                    investmentId = "inv-$idempotencyKey",
+                )
+                investments +=
+                    InvestmentResponse(
+                        id = "inv-$idempotencyKey",
+                        purchasedAt = OCCURRED_AT,
+                        investedAmount = request.amount.orEmpty(),
+                        purchasePrice = QUOTE.sellPrice,
+                        btcQuantity = PURCHASED_BTC,
+                        variationPercent = PURCHASE_VARIATION,
+                        currentGrossValue = PURCHASE_CURRENT_VALUE,
+                    )
                 PurchaseResponse(
                     operationId = "op-$idempotencyKey",
                     investmentId = "inv-$idempotencyKey",
@@ -187,10 +258,69 @@ class FakeTradingApi(
     override suspend fun sell(
         request: AmountRequest,
         idempotencyKey: String,
-    ): ApiResult<SaleResponse> = ApiResult.UnexpectedResponse(NOT_IMPLEMENTED)
+    ): ApiResult<SaleResponse> {
+        saleRequests += request
+        saleKeys += idempotencyKey
+        hold?.await()
+        // Venda fixa sobre o investimento mais antigo: resgata o valor pedido e reinveste a sobra.
+        val response =
+            executedSales.getOrPut(idempotencyKey) {
+                val source = investments.removeFirstOrNull() ?: return ApiResult.UnexpectedResponse(NO_POSITION)
+                ledger.add(request.amount.orEmpty())
+                ledger.record(
+                    MovementType.REDEMPTION,
+                    "op-$idempotencyKey",
+                    request.amount.orEmpty(),
+                    btcQuantity = SOLD_BTC,
+                    price = QUOTE.buyPrice,
+                    investmentId = source.id,
+                )
+                ledger.record(
+                    MovementType.REINVESTMENT,
+                    "op-$idempotencyKey",
+                    REINVESTED_AMOUNT,
+                    btcQuantity = REINVESTED_BTC,
+                    price = source.purchasePrice,
+                    investmentId = "inv-r-$idempotencyKey",
+                    sourceInvestmentId = source.id,
+                )
+                val reinvestment =
+                    ReinvestmentResponse(
+                        investmentId = "inv-r-$idempotencyKey",
+                        sourceInvestmentId = source.id,
+                        btcQuantity = REINVESTED_BTC,
+                        investedAmount = REINVESTED_AMOUNT,
+                        purchasePrice = source.purchasePrice,
+                        purchasedAt = source.purchasedAt,
+                    )
+                investments.add(
+                    0,
+                    source.copy(
+                        id = reinvestment.investmentId,
+                        investedAmount = REINVESTED_AMOUNT,
+                        btcQuantity = REINVESTED_BTC,
+                        currentGrossValue = REINVESTED_CURRENT_VALUE,
+                    ),
+                )
+                SaleResponse(
+                    operationId = "op-$idempotencyKey",
+                    requestedAmount = request.amount.orEmpty(),
+                    redeemedAmount = request.amount.orEmpty(),
+                    btcQuantitySold = SOLD_BTC,
+                    price = QUOTE.buyPrice,
+                    balance = ledger.balance(),
+                    occurredAt = OCCURRED_AT,
+                    redemptions = listOf(RedemptionResponse(source.id, SOLD_BTC, request.amount.orEmpty())),
+                    reinvestment = reinvestment,
+                )
+            }
+        return ApiResult.Success(response)
+    }
 
-    override suspend fun position(): ApiResult<PositionResponse> =
-        ApiResult.Success(PositionResponse(QUOTE, emptyList()))
+    override suspend fun position(): ApiResult<PositionResponse> {
+        holdReads?.await()
+        return ApiResult.Success(PositionResponse(QUOTE, investments.toList()))
+    }
 
     override suspend fun dailyVolume(): ApiResult<DailyVolumeResponse> =
         ApiResult.Success(DailyVolumeResponse(date = "2026-12-09", boughtBtc = "0.00300000", soldBtc = "0.00050000"))
@@ -219,12 +349,19 @@ class FakeBackend {
     private val storage = InMemorySessionStorage()
     private var generatedKeys = 0
     val sessionStore = SessionStore(storage) { Clock.System.now() }
+    private val readCache = ReadCache { Clock.System.now() }
+
+    init {
+        // Como em IosAppDependencies: sair ou expirar apaga a sessão e a cópia para leitura (FR-019).
+        // Unconfined: a limpeza roda dentro de logout()/expire(), antes do login seguinte.
+        SessionScope(sessionStore, storage, readCache, CoroutineScope(Dispatchers.Unconfined))
+    }
 
     val dependencies =
         IosUiDependencies(
             sessionStore = sessionStore,
             pendingRequests = PendingRequests(storage, sessionStore::customerEmail) { "chave-${generatedKeys++}" },
-            readCache = ReadCache { Clock.System.now() },
+            readCache = readCache,
             connectivity = connectivity,
             refreshTriggers = refreshTriggers(lifecycle, connectivity),
             identityApi = identity,
@@ -234,7 +371,10 @@ class FakeBackend {
         )
 
     /** Entra direto, sem passar pelo login (para os testes que começam no Início). */
-    fun signIn() = sessionStore.start("token-1", Instant.parse(FAR_FUTURE), CUSTOMER_NAME, CUSTOMER_EMAIL)
+    fun signIn(
+        name: String = CUSTOMER_NAME,
+        email: String = CUSTOMER_EMAIL,
+    ) = sessionStore.start("token-$email", Instant.parse(FAR_FUTURE), name, email)
 }
 
 /** `IosUiDependencies` sobre um [FakeBackend] novo. */
@@ -261,6 +401,12 @@ const val CUSTOMER_EMAIL = "ana@exemplo.com"
 const val PURCHASED_BTC = "0.00189000"
 private const val FAR_FUTURE = "2099-12-31T23:59:59-03:00"
 private const val OCCURRED_AT = "2026-12-09T10:00:00-03:00"
-private const val NOT_IMPLEMENTED = 501
+private const val NO_POSITION = 422
+private const val PURCHASE_VARIATION = "-0.08"
+private const val PURCHASE_CURRENT_VALUE = "499.62"
+const val SOLD_BTC = "0.00037893"
+private const val REINVESTED_BTC = "0.00151107"
+const val REINVESTED_AMOUNT = "399.07"
+private const val REINVESTED_CURRENT_VALUE = "398.76"
 private val QUOTE =
     QuoteResponse(buyPrice = "263899.00", sellPrice = "264100.00", quotedAt = OCCURRED_AT, stale = false)

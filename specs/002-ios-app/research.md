@@ -170,11 +170,20 @@ construído sobre ela.
   em média e barra lateral em expandida (iPad). **A VERIFICAR** no bootstrap: se a resolução com
   `adaptive:1.2.0` falhar em tempo de compilação contra o Compose 1.13.0, subir apenas esse
   artefato para `1.4.0-alpha01` e registrar em Complexity Tracking.
+  **Desfecho (T115, 2026-12-09)**: `adaptive:1.2.0` resolve e compila contra o Compose 1.13.0
+  (local e no job `ios` do CI) e a troca de barra inferior/lateral funcionou no aparelho; a
+  alternativa `1.4.0-alpha01` não foi necessária.
 - Lista e detalhe no iPad (FR-007): composable próprio `TwoPaneLayout` em `ios-ui`: com largura
   ≥ 840 dp (classe expandida), lista à esquerda e detalhe à direita; abaixo disso, o detalhe é um
   destino empilhado na mesma aba. Usado em Posição (lista de investimentos → detalhe do investimento
   com ação Vender) e Extrato (lista → detalhe da movimentação). **Não** usa `adaptive-layout` nem
   `adaptive-navigation`.
+  **Implementação (T104, 2026-12-09)**: a classe é decidida pela largura **disponível ao layout**
+  (`BoxWithConstraints`, ≥ 840 dp), não pela janela (`currentWindowAdaptiveInfo()`): no iPad a barra
+  lateral já descontou a sua largura, e o `TwoPaneLayoutTest` controla a largura pelo tamanho do
+  layout. A lista é a mesma composição nos dois arranjos (`movableContentOf`), de modo que rolagem e
+  puxar-para-atualizar sobrevivem ao giro; a seleção fica em `rememberSaveable` na tela e é limpa
+  quando o item sai da lista (vendido, outro período).
 
 **Rationale**: a suíte de navegação é estável, não experimental e versionada junto com o Material
 3. Já `ListDetailPaneScaffold` exigiria dois artefatos alpha, opt-in experimental em todas as
@@ -286,6 +295,49 @@ https://repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-backhandler/1.13.0/
   nos rótulos internos (CMP-7870), a decisão é **não aceitar** (FR-004 não admite outro idioma):
   substituir por dois `DatePicker` em modo calendário com cabeçalhos e botões próprios em pt-BR, ou
   ocultar os rótulos internos com título próprio; o desfecho é registrado aqui (tasks T084, T115).
+  **Desfecho (T084, 2026-12-09)**: adotada a alternativa de **dois `DatePicker`** em modo
+  calendário ("Data inicial" e "Data final", um calendário por vez), com título, botões ("Aplicar",
+  "Cancelar", "Últimos 90 dias") e as datas escolhidas em texto falado, todos próprios em pt-BR;
+  `title = null`, `headline = null` e `showModeToggle = false` tiram os rótulos internos. Motivo
+  decisivo, além do CMP-7870: o `DateRangePicker` não deixa escolher o fim antes do início, e a
+  US4 cenário 2 pede que esse período seja recusado com a mensagem da 001 antes do envio (D-8). O
+  idioma do calendário era fixado com `DatePickerState(locale = NSLocale("pt_BR"))` (no iOS o
+  `CalendarLocale` é `NSLocale`); `PeriodPickerDialogTest` confere no simulador que o mês aparece em
+  pt-BR e que nenhum texto em inglês ("Select", "Cancel", "OK") é exibido. Os rótulos de
+  acessibilidade das setas de mês vinham do Material 3: substituídos pelo calendário próprio em
+  T119 (desfecho abaixo).
+- **Auditoria de FR-004 e acessibilidade (T107, 2026-12-09, revisão de código)**: textos próprios em
+  pt-BR em todo componente com texto interno que o código alcança: `TopAppBar` (só o título e o
+  "Voltar" próprios), `NavigationSuiteScaffold` (rótulos das abas), revelar senha ("Mostrar"/
+  "Ocultar", `TextButton` próprio em `core`), `PullToRefreshBox` (o indicador não tem texto). A
+  `ModalBottomSheet` da confirmação passou a `dragHandle = null`, com uma alça só visual: a alça do
+  Material 3 trazia rótulo e ações ("Drag handle", "Collapse", "Dismiss") no idioma do aparelho.
+  Cartões (`BitcoinsCard`) e os dois painéis do iPad são `isTraversalGroup`; o item aberto no painel
+  de detalhe é anunciado como selecionado. **A VERIFICAR no aparelho em `en-US`** (T109, T115): o
+  véu da folha ("Close sheet") e o título do painel ("Bottom Sheet"), sem parâmetro público para
+  trocar, e as setas de mês e o seletor de ano do `DatePicker`; se forem anunciados em inglês, a
+  saída é registrar a exceção em Complexity Tracking ou trocar a folha por um `AlertDialog`.
+  **Desfecho (T119, 2026-12-09, leitura do código do Compose Multiplatform 1.13.0)**: no iOS, os
+  textos internos do Material 3 vêm de `getString(Strings.…)`, traduzidos pelo `Locale.current`,
+  que no iOS é `NSLocale.preferredLanguages` (o idioma do aparelho, `PlatformLocale.darwin.kt`); não
+  há parâmetro nem `CompositionLocal` público para fixar o pt-BR. Com o aparelho em `en-US`, portanto,
+  saem em inglês. O VoiceOver lê `contentDescription`, rótulos de ação e `stateDescription`, mas
+  `paneTitle` não é mapeado em `Accessibility.ios.kt`: o título "Bottom Sheet" e o "Dialog" do
+  `AlertDialog` não são anunciados, e o `AlertDialog` (aviso de operação não confirmada) fica. São
+  anunciados em inglês o véu da `ModalBottomSheet` ("Close sheet", `contentDescription` com ação de
+  toque) e, no `DatePicker`, as setas ("Change to next month", "Change to previous month"), o seletor
+  de ano ("Activate to change the year", "Navigate to year …") e o dia de hoje ("Today"). Decisão,
+  sem exceção (FR-004 não admite outro idioma): (a) a folha de confirmação passou a ser própria,
+  sobre o `Dialog` do Compose (sem texto interno), presa à base, com véu sem semântica (tocar fora
+  cancela; Cancelar é o caminho pelo VoiceOver) e sem arrastar; (b) o `DatePicker` e o
+  `DatePickerDialog` deram lugar a um calendário próprio (`MonthCalendar`) num `Dialog` do Compose:
+  mês por extenso no cabeçalho (anunciado a cada troca), "Mês anterior", "Próximo mês", "Ano
+  anterior", "Próximo ano", dias falados por extenso ("9 de dezembro de 2026, hoje") com estado de
+  selecionado e semana de domingo a sábado. Com isso sai o `NSLocale` de `ios-ui` (exceção de T113
+  retirada do Complexity Tracking). `ConfirmationSheetTest` e `PeriodPickerDialogTest`
+  (`assertNoMaterialEnglish`) conferem no simulador do CI, em inglês, que nenhum texto em inglês do
+  Material 3 aparece nem é anunciado. A conferência com VoiceOver no aparelho em `en-US` continua no
+  quickstart.
 - **Medição de contraste** (SC-008): (a) teste automatizado em `core/commonTest` (executado em
   `iosSimulatorArm64Test` no CI) calcula a razão WCAG 2.x (luminância relativa) de cada par
   texto/fundo e ícone/fundo dos dois esquemas, exigindo 4,5:1 e 3:1; (b) auditoria do Accessibility
@@ -582,7 +634,7 @@ https://kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-core/kotlinx.co
 | Coordenada | Versão | Alvos iOS confirmados |
 |---|---|---|
 | `org.jetbrains.compose.material3:material3-adaptive-navigation-suite` | 1.13.0 | arm64, simulatorArm64 |
-| `org.jetbrains.compose.material3.adaptive:adaptive` | 1.2.0 (**A VERIFICAR**; alternativa 1.4.0-alpha01) | arm64, simulatorArm64 |
+| `org.jetbrains.compose.material3.adaptive:adaptive` | 1.2.0 (verificado em T115; alternativa 1.4.0-alpha01 não usada) | arm64, simulatorArm64 |
 | `org.jetbrains.androidx.navigationevent:navigationevent-compose` | 1.1.0 | arm64, simulatorArm64 |
 | `org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose` | 2.11.0 | arm64, simulatorArm64 |
 | `io.ktor:ktor-client-darwin` | 3.6.2 | arm64, simulatorArm64, x64 |

@@ -2,13 +2,20 @@ package com.bitcoins.frontend.state
 
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.NetworkFailureCause
+import com.bitcoins.frontend.state.cache.Freshness
 import com.bitcoins.frontend.state.cache.StaleCause
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.ErrorResponse
 
 /** Mensagens da interface para as falhas da API. */
 object UiMessages {
-    const val NETWORK_FAILURE = "Não foi possível conectar ao servidor. Verifique sua conexão e tente novamente."
+    /**
+     * Falha de transporte com rede no aparelho: começa pela causa [PLATFORM_UNAVAILABLE], para o
+     * cliente distinguir de [OFFLINE] em qualquer tela (specs/002-ios-app FR-024). A web, que não sabe
+     * se o aparelho tem rede, sempre recebe esta.
+     */
+    const val NETWORK_FAILURE =
+        "Plataforma indisponível. Não foi possível conectar ao servidor; verifique sua conexão e tente novamente."
 
     /**
      * Resposta fora do contrato: corpo ilegível ou código de erro que a rota não devolve
@@ -74,6 +81,24 @@ object UiMessages {
             StaleCause.OFFLINE -> NO_DATA_OFFLINE
             StaleCause.PLATFORM_UNAVAILABLE -> NO_DATA_PLATFORM_UNAVAILABLE
         }
+
+    /**
+     * A mensagem que uma tela iOS mostra junto do aviso do modo somente leitura: com [freshness]
+     * diferente de `Fresh`, as mensagens da falha de transporte ou do servidor que levou a ele já
+     * estão no aviso (com a causa) e não se repetem como erro genérico (specs/002-ios-app SC-009); as
+     * demais (período invertido, por exemplo) continuam visíveis.
+     */
+    fun errorBesides(
+        error: String?,
+        freshness: Freshness,
+    ): String? = error?.takeUnless { freshness != Freshness.Fresh && it.isReadOnlyFailure() }
+
+    private fun String.isReadOnlyFailure(): Boolean =
+        this == OFFLINE ||
+            this == NETWORK_FAILURE ||
+            this == UNEXPECTED_RESPONSE ||
+            startsWith(ErrorCode.SERVICE_UNAVAILABLE.message) ||
+            startsWith(ErrorCode.INTERNAL_ERROR.message)
 
     /**
      * Mensagem de uma falha de transporte; `null` para os resultados que trazem `ErrorResponse`. Sem

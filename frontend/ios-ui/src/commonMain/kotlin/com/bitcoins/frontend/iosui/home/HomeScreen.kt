@@ -38,9 +38,11 @@ import com.bitcoins.frontend.iosui.common.BitcoinText
 import com.bitcoins.frontend.iosui.common.CardTitle
 import com.bitcoins.frontend.iosui.common.CurrencyText
 import com.bitcoins.frontend.iosui.common.DateTimeText
-import com.bitcoins.frontend.iosui.common.LoginTiming
+import com.bitcoins.frontend.iosui.common.FreshnessNotice
 import com.bitcoins.frontend.iosui.common.RefreshOnTriggers
 import com.bitcoins.frontend.iosui.common.ValueLine
+import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.cache.Freshness
 import com.bitcoins.frontend.state.home.HomeUiState
 import com.bitcoins.frontend.state.home.HomeViewModel
 import com.bitcoins.frontend.state.home.QuoteUiState
@@ -59,12 +61,8 @@ fun HomeScreen(
     refreshTriggers: Flow<RefreshReason>,
     actions: HomeActions,
     modifier: Modifier = Modifier,
-    timing: LoginTiming? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // SC-002: marca uma vez por entrada no Início, quando saldo e cotação já estão na tela.
-    val ready = state.balance != null && state.quote !is QuoteUiState.Loading
-    LaunchedEffect(ready) { if (ready) timing?.homeReady() }
     LaunchedEffect(viewModel) { viewModel.refresh() }
     RefreshOnTriggers(refreshTriggers, viewModel::refresh)
     // O indicador do puxar só aparece quando já há saldo; a primeira leitura usa o LoadingState do cartão.
@@ -85,10 +83,11 @@ fun HomeScreen(
                 modifier = Modifier.widthIn(max = MAX_CONTENT_WIDTH.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                FreshnessNotice(state.freshness)
                 BalanceCard(state)
                 HomeActionsRow(actions)
-                QuoteCard(state.quote)
-                VolumeCard(state.volume)
+                QuoteCard(state.quote, state.freshness)
+                VolumeCard(state.volume, state.freshness)
                 TextButton(onClick = actions.onLogout, modifier = Modifier.heightIn(min = MinTouchTarget)) {
                     Text("Sair")
                 }
@@ -110,7 +109,7 @@ private fun BalanceCard(
             state.loading -> LoadingState()
             else -> Unit
         }
-        state.error?.let { ErrorNotice(it) }
+        UiMessages.errorBesides(state.error, state.freshness)?.let { ErrorNotice(it) }
     }
 }
 
@@ -149,6 +148,7 @@ private fun ActionLabel(
 @Composable
 private fun QuoteCard(
     quote: QuoteUiState,
+    freshness: Freshness,
     modifier: Modifier = Modifier,
 ) {
     BitcoinsCard(modifier = modifier) {
@@ -165,8 +165,9 @@ private fun QuoteCard(
                 if (quote.stale) StaleQuoteNotice(quote.quotedAt)
             }
 
+            // Sem cotação nenhuma: a mensagem da API; sem rede, o aviso do topo já explica.
             is QuoteUiState.Unavailable -> {
-                ErrorNotice(quote.message)
+                UiMessages.errorBesides(quote.message, freshness)?.let { ErrorNotice(it) }
             }
         }
     }
@@ -175,6 +176,7 @@ private fun QuoteCard(
 @Composable
 private fun VolumeCard(
     volume: VolumeUiState,
+    freshness: Freshness,
     modifier: Modifier = Modifier,
 ) {
     BitcoinsCard(modifier = modifier) {
@@ -195,7 +197,7 @@ private fun VolumeCard(
             }
 
             is VolumeUiState.Unavailable -> {
-                ErrorNotice(volume.message)
+                UiMessages.errorBesides(volume.message, freshness)?.let { ErrorNotice(it) }
             }
         }
     }

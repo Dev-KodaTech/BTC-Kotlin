@@ -37,6 +37,20 @@ class ContrastTest {
                 "onSecondaryContainer/secondaryContainer" to (c.onSecondaryContainer to c.secondaryContainer),
                 "onErrorContainer/errorContainer" to (c.onErrorContainer to c.errorContainer),
                 "onSellContainer/sellContainer" to (e.onSellContainer to e.sellContainer),
+                // Pares das telas iOS (specs/002-ios-app T108): aviso "sem dados", capa de privacidade,
+                // textos secundários sobre o fundo (rodapés, convite do painel de detalhe do iPad),
+                // rótulos em cartão destacado, variação em texto colorido e diálogo e folha do Material 3.
+                "onSurfaceVariant/surfaceVariant" to (c.onSurfaceVariant to c.surfaceVariant),
+                "primary/background" to (c.primary to c.background),
+                "onSurfaceVariant/background" to (c.onSurfaceVariant to c.background),
+                "onSurfaceVariant/primaryContainer" to (c.onSurfaceVariant to c.primaryContainer),
+                "gain/surface (texto)" to (e.gain to c.surface),
+                "loss/surface (texto)" to (e.loss to c.surface),
+                "gain/primaryContainer" to (e.gain to c.primaryContainer),
+                "loss/primaryContainer" to (e.loss to c.primaryContainer),
+                "onSurface/surfaceContainerHigh" to (c.onSurface to c.surfaceContainerHigh),
+                "onSurfaceVariant/surfaceContainerHigh" to (c.onSurfaceVariant to c.surfaceContainerHigh),
+                "onSurface/surfaceContainerLow" to (c.onSurface to c.surfaceContainerLow),
             ).forEach { (pair, colors) -> assertContrast(scheme.name, pair, colors, TEXT_MINIMUM) }
         }
     }

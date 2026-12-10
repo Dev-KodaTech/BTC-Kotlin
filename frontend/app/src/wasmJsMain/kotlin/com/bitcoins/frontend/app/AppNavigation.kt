@@ -28,6 +28,7 @@ import com.bitcoins.frontend.data.QuotationApi
 import com.bitcoins.frontend.data.TradingApi
 import com.bitcoins.frontend.state.account.DepositViewModel
 import com.bitcoins.frontend.state.account.StatementViewModel
+import com.bitcoins.frontend.state.cache.ReadCache
 import com.bitcoins.frontend.state.home.HomeViewModel
 import com.bitcoins.frontend.state.identity.LoginViewModel
 import com.bitcoins.frontend.state.identity.RegisterViewModel
@@ -61,6 +62,7 @@ import kotlin.time.Clock
 class AppDependencies(
     val sessionStore: SessionStore,
     val pendingRequests: PendingRequests,
+    val readCache: ReadCache,
     val identityApi: IdentityApi,
     val accountApi: AccountApi,
     val quotationApi: QuotationApi,
@@ -166,10 +168,10 @@ private fun AppNavigation(dependencies: AppDependencies) {
 @Composable
 private fun AppDependencies.dashboardViewModels(): DashboardViewModels =
     DashboardViewModels(
-        home = viewModel { HomeViewModel(accountApi, quotationApi, tradingApi) },
-        position = viewModel { PositionViewModel(tradingApi) },
-        statement = viewModel { StatementViewModel(accountApi) },
-        history = viewModel { QuoteHistoryViewModel(quotationApi) },
+        home = viewModel { HomeViewModel(accountApi, quotationApi, tradingApi, readCache) },
+        position = viewModel { PositionViewModel(tradingApi, readCache) },
+        statement = viewModel { StatementViewModel(accountApi, readCache) },
+        history = viewModel { QuoteHistoryViewModel(quotationApi, readCache) },
     )
 
 /** Telas da área logada: início, depósito, compra, venda, posição, extrato e histórico de cotações. */
@@ -195,7 +197,10 @@ private fun NavGraphBuilder.customerArea(
     }
     composable<DepositRoute> {
         DepositScreen(
-            viewModel = viewModel { DepositViewModel(dependencies.accountApi, dependencies.pendingRequests) },
+            viewModel =
+                viewModel {
+                    DepositViewModel(dependencies.accountApi, dependencies.pendingRequests, dependencies.readCache)
+                },
             onGoToPurchase = { navController.navigate(PurchaseRoute) },
         )
     }
@@ -208,6 +213,7 @@ private fun NavGraphBuilder.customerArea(
                         dependencies.accountApi,
                         dependencies.quotationApi,
                         dependencies.pendingRequests,
+                        dependencies.readCache,
                     )
                 },
         )
@@ -221,13 +227,14 @@ private fun NavGraphBuilder.customerArea(
                         dependencies.accountApi,
                         dependencies.quotationApi,
                         dependencies.pendingRequests,
+                        dependencies.readCache,
                     )
                 },
         )
     }
     composable<PositionRoute> {
         PositionScreen(
-            viewModel = viewModel { PositionViewModel(dependencies.tradingApi) },
+            viewModel = viewModel { PositionViewModel(dependencies.tradingApi, dependencies.readCache) },
         )
     }
     consultationScreens(dependencies)
@@ -237,12 +244,12 @@ private fun NavGraphBuilder.customerArea(
 private fun NavGraphBuilder.consultationScreens(dependencies: AppDependencies) {
     composable<StatementRoute> {
         StatementScreen(
-            viewModel = viewModel { StatementViewModel(dependencies.accountApi) },
+            viewModel = viewModel { StatementViewModel(dependencies.accountApi, dependencies.readCache) },
         )
     }
     composable<QuoteHistoryRoute> {
         QuoteHistoryScreen(
-            viewModel = viewModel { QuoteHistoryViewModel(dependencies.quotationApi) },
+            viewModel = viewModel { QuoteHistoryViewModel(dependencies.quotationApi, dependencies.readCache) },
         )
     }
 }

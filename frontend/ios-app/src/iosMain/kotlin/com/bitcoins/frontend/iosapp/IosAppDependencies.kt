@@ -10,7 +10,6 @@ import com.bitcoins.frontend.data.QuotationApi
 import com.bitcoins.frontend.data.TradingApi
 import com.bitcoins.frontend.data.darwinApiClient
 import com.bitcoins.frontend.iosui.IosUiDependencies
-import com.bitcoins.frontend.iosui.common.LoginTiming
 import com.bitcoins.frontend.state.cache.ReadCache
 import com.bitcoins.frontend.state.platform.Connectivity
 import com.bitcoins.frontend.state.platform.RefreshReason
@@ -25,8 +24,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
-import kotlin.experimental.ExperimentalNativeApi
-import kotlin.native.Platform
 import kotlin.time.Clock
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -90,12 +87,4 @@ fun IosAppDependencies.forUi(): IosUiDependencies =
         accountApi = accountApi,
         quotationApi = quotationApi,
         tradingApi = tradingApi,
-        loginTiming = debugLoginTiming(),
     )
-
-/**
- * Marcações do SC-002 no console do Xcode, só em build Debug (tasks.md T063). Vão pela saída padrão,
- * que o Xcode mostra no console; `NSLog` com argumento de formato travava o aplicativo no aparelho.
- */
-@OptIn(ExperimentalNativeApi::class)
-private fun debugLoginTiming(): LoginTiming? = if (Platform.isDebugBinary) LoginTiming(::println) else null

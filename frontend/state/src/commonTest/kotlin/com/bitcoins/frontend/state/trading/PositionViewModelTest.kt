@@ -3,6 +3,10 @@ package com.bitcoins.frontend.state.trading
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.cache.Freshness
+import com.bitcoins.frontend.state.cache.StaleCause
+import com.bitcoins.frontend.state.cache.TestCache
+import com.bitcoins.frontend.state.cache.TestCache.Companion.FETCHED_AT
 import com.bitcoins.frontend.state.identity.apiError
 import com.bitcoins.shared.constants.ErrorCode
 import kotlinx.coroutines.CompletableDeferred
@@ -23,12 +27,13 @@ import kotlin.test.assertTrue
 @OptIn(ExperimentalCoroutinesApi::class)
 class PositionViewModelTest {
     private val trading = FakeTradingApi()
+    private val clock = TestCache()
     private lateinit var viewModel: PositionViewModel
 
     @BeforeTest
     fun setUp() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
-        viewModel = PositionViewModel(trading)
+        viewModel = PositionViewModel(trading, clock.cache)
     }
 
     @AfterTest
@@ -218,4 +223,99 @@ class PositionViewModelTest {
             assertNull(viewModel.state.value.error)
             assertEquals(2, trading.positionCalls)
         }
+
+    // Modo somente leitura (specs/002-ios-app data-model.md §2.2 chave `position`, §2.3; US5).
+
+    @Test
+    fun successStoresThePositionAndIsFresh() =
+        runTest {
+            viewModel.refresh()
+
+            assertEquals(
+                FakeTradingApi.position,
+                clock.cache.position
+                    .get()
+                    ?.value,
+            )
+            assertEquals(
+                clock.now,
+                clock.cache.position
+                    .get()
+                    ?.fetchedAt,
+            )
+            assertEquals(Freshness.Fresh, viewModel.state.value.freshness)
+        }
+
+    @Test
+    fun aNewViewModelStartsWithTheCachedPosition() =
+        runTest {
+            viewModel.refresh()
+            val shown = viewModel.state.value
+
+            val again = PositionViewModel(trading, clock.cache)
+
+            assertTrue(again.state.value.loaded)
+            assertEquals(shown.investments, again.state.value.investments)
+            assertEquals(shown.valuation, again.state.value.valuation)
+            assertEquals(shown.totals, again.state.value.totals)
+        }
+
+    @Test
+    fun offlineKeepsThePositionMarkedStale() =
+        runTest {
+            viewModel.refresh()
+            trading.positionResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+
+            viewModel.refresh()
+
+            assertEquals(2, viewModel.state.value.investments.size)
+            assertEquals(Freshness.Stale(FETCHED_AT, StaleCause.OFFLINE), viewModel.state.value.freshness)
+        }
+
+    @Test
+    fun platformFailuresMarkThePositionStaleWithCausePlatformUnavailable() =
+        runTest {
+            viewModel.refresh()
+            for (failure in platformFailures) {
+                trading.positionResult = failure
+
+                viewModel.refresh()
+
+                assertEquals(
+                    Freshness.Stale(FETCHED_AT, StaleCause.PLATFORM_UNAVAILABLE),
+                    viewModel.state.value.freshness,
+                    "$failure",
+                )
+            }
+        }
+
+    @Test
+    fun withoutCacheThePositionIsUnavailable() =
+        runTest {
+            trading.positionResult = ApiResult.NetworkFailure(NetworkFailureCause.OFFLINE)
+
+            viewModel.refresh()
+
+            assertEquals(Freshness.Unavailable(StaleCause.OFFLINE), viewModel.state.value.freshness)
+            assertFalse(viewModel.state.value.loaded)
+        }
+
+    @Test
+    fun anApiRefusalNeverStoresThePosition() =
+        runTest {
+            trading.positionResult = apiError(ErrorCode.UNAUTHENTICATED)
+
+            viewModel.refresh()
+
+            assertNull(clock.cache.position.get())
+            assertEquals(Freshness.Fresh, viewModel.state.value.freshness)
+        }
+
+    private val platformFailures =
+        listOf(
+            ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE),
+            ApiResult.UnexpectedResponse(502),
+            apiError(ErrorCode.SERVICE_UNAVAILABLE),
+            apiError(ErrorCode.INTERNAL_ERROR),
+        )
 }

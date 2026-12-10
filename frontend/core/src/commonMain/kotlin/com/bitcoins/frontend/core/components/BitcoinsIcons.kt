@@ -23,6 +23,16 @@ object BitcoinsIcons {
     val quoteHistory: ImageVector by lazy { strokeIcon("Histórico", CIRCLE, "M12 7v5l3 2") }
     val close: ImageVector by lazy { strokeIcon("Fechar", "M6 6l12 12M18 6L6 18") }
     val arrowForward: ImageVector by lazy { strokeIcon("Avançar", "M5 12h14M13 6l6 6-6 6") }
+
+    /** Setas do calendário: uma volta ou avança um mês; duas, um ano. */
+    val previous: ImageVector by lazy { strokeIcon("Anterior", "M15 6l-6 6 6 6") }
+    val next: ImageVector by lazy { strokeIcon("Seguinte", "M9 6l6 6-6 6") }
+    val previousYear: ImageVector by lazy { strokeIcon("Ano anterior", "M12 6l-6 6 6 6M18 6l-6 6 6 6") }
+    val nextYear: ImageVector by lazy { strokeIcon("Próximo ano", "M6 6l6 6-6 6M12 6l6 6-6 6") }
+
+    /** Seta subindo e descendo: ganho e perda distinguíveis sem cor, ao lado do sinal (FR-015). */
+    val gain: ImageVector by lazy { strokeIcon("Ganho", "M4 17l6-6 4 4 6-6M14 9h6v6") }
+    val loss: ImageVector by lazy { strokeIcon("Perda", "M4 7l6 6 4-4 6 6M14 15h6v-6") }
 }
 
 /** Círculo de raio 9 centrado na área de 24 x 24. */

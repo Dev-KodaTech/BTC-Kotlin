@@ -8,15 +8,20 @@ import com.bitcoins.frontend.data.QuotationApi
 import com.bitcoins.frontend.data.TradingApi
 import com.bitcoins.frontend.state.BrInput
 import com.bitcoins.frontend.state.FieldErrors
+import com.bitcoins.frontend.state.OperationOutcome
 import com.bitcoins.frontend.state.ScreenInput
 import com.bitcoins.frontend.state.UiMessages
+import com.bitcoins.frontend.state.cache.ReadCache
 import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.frontend.state.home.QuoteUiState
 import com.bitcoins.frontend.state.isInconclusive
+import com.bitcoins.frontend.state.operationOutcome
+import com.bitcoins.frontend.state.session.PendingKey
 import com.bitcoins.frontend.state.session.PendingOperation
 import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.shared.constants.ErrorCode
 import com.bitcoins.shared.contracts.AmountRequest
+import com.bitcoins.shared.contracts.BalanceResponse
 import com.bitcoins.shared.contracts.ErrorResponse
 import com.bitcoins.shared.contracts.ReinvestmentResponse
 import com.bitcoins.shared.contracts.SaleResponse
@@ -64,6 +69,8 @@ data class SaleUiState(
     val error: String? = null,
     val submitting: Boolean = false,
     val confirmation: SaleConfirmation? = null,
+    /** Resultado do último envio; `null` antes de enviar, durante o envio e depois de editar o valor. */
+    val outcome: OperationOutcome? = null,
 )
 
 /**
@@ -77,12 +84,17 @@ data class SaleUiState(
  * sem resposta conclusiva (falha de rede, resposta inesperada, operação em andamento,
  * indisponibilidade ou erro interno), inclusive depois de sair da tela ou recarregar a página;
  * descartada no sucesso ou na recusa; outro valor recebe chave própria, sem descartar a pendente.
+ *
+ * O saldo e a cotação lidos e o saldo devolvido pela operação são gravados em [cache] para o modo
+ * somente leitura das outras telas; a operação nunca lê o cache: sem resposta da API ela fica "não
+ * confirmada" (specs/002-ios-app data-model.md §2.2 "Operações nunca leem o cache").
  */
 class SaleViewModel(
     private val tradingApi: TradingApi,
     private val accountApi: AccountApi,
     private val quotationApi: QuotationApi,
     private val pending: PendingRequests,
+    private val cache: ReadCache,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(SaleUiState())
     val state: StateFlow<SaleUiState> = mutableState.asStateFlow()
@@ -93,8 +105,27 @@ class SaleViewModel(
         viewModelScope.launch { refreshQuote() }
     }
 
+    /**
+     * Chave do último envio sem resposta conclusiva, enquanto ele é o resultado mostrado; `null` sem
+     * pedido não confirmado na tela.
+     */
+    private var unconfirmedKey: PendingKey? = null
+
+    /**
+     * O cliente saiu pelo aviso de operação não confirmada (FR-026): o pedido é abandonado, e a chave
+     * dele é descartada. Uma nova venda do mesmo valor é outra intenção, com chave nova (FR-025). As
+     * chaves pendentes de outros valores continuam guardadas.
+     */
+    fun abandon() {
+        unconfirmedKey?.let(pending::conclude)
+        unconfirmedKey = null
+    }
+
     fun onAmountChange(value: String) {
-        mutableState.update { it.copy(amount = value, amountError = null, error = null, confirmation = null) }
+        unconfirmedKey = null
+        mutableState.update {
+            it.copy(amount = value, amountError = null, error = null, confirmation = null, outcome = null)
+        }
     }
 
     fun submit() {
@@ -111,17 +142,20 @@ class SaleViewModel(
                     return
                 }
             }
-        mutableState.value = current.copy(submitting = true, error = null, confirmation = null)
+        mutableState.value = current.copy(submitting = true, error = null, confirmation = null, outcome = null)
+        unconfirmedKey = null
         val key = pending.keyFor(PendingOperation.SALE, amount)
         viewModelScope.launch {
             val result = tradingApi.sell(AmountRequest(amount), key.value)
-            if (!result.isInconclusive()) pending.conclude(key)
+            if (result is ApiResult.Success) cache.balance.put(BalanceResponse(result.value.balance))
+            if (result.isInconclusive()) unconfirmedKey = key else pending.conclude(key)
             mutableState.update { it.afterResponse(result) }
         }
     }
 
     private suspend fun refreshBalance() {
         val result = accountApi.balance()
+        if (result is ApiResult.Success) cache.balance.put(result.value)
         mutableState.update { current ->
             when (result) {
                 is ApiResult.Success -> {
@@ -140,12 +174,14 @@ class SaleViewModel(
     }
 
     private suspend fun refreshQuote() {
-        val quote = quotationApi.current().toReferenceQuote()
+        val result = quotationApi.current()
+        if (result is ApiResult.Success) cache.quote.put(result.value)
+        val quote = result.toReferenceQuote()
         mutableState.update { it.copy(quote = quote) }
     }
 
     private fun SaleUiState.afterResponse(result: ApiResult<SaleResponse>): SaleUiState {
-        val done = copy(submitting = false)
+        val done = copy(submitting = false, outcome = result.operationOutcome())
         return when (result) {
             is ApiResult.Success -> {
                 val confirmation = result.value.toConfirmation()
