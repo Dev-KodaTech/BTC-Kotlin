@@ -87,7 +87,8 @@ class OperationCallbacks(
  *    sem resposta conclusiva, o aviso de que a operação pode ter sido efetivada, com "Tentar de novo"
  *    (mesmo valor e mesma chave) e "Conferir extrato" (FR-025, FR-026). Nesse estado, voltar (pela
  *    barra ou pelo gesto) pergunta antes de sair: "A operação pode ter sido efetivada. Confira saldo e
- *    extrato antes de repetir." ([ExitGuard]).
+ *    extrato antes de repetir." ([ExitGuard]). Sair por esse aviso chama [onAbandon], que descarta a
+ *    chave do pedido abandonado: o mesmo valor depois é outra intenção (FR-025).
  *
  * Com `UNAUTHENTICATED` no envio, a sessão é encerrada com o aviso, e a navegação guiada pela sessão
  * leva ao login: esta tela não navega.
@@ -98,6 +99,7 @@ fun OperationScaffold(
     connectivity: Connectivity,
     onAmountChange: (String) -> Unit,
     onSubmit: () -> Unit,
+    onAbandon: () -> Unit,
     callbacks: OperationCallbacks,
     modifier: Modifier = Modifier,
     reference: @Composable ColumnScope.() -> Unit = {},
@@ -109,7 +111,7 @@ fun OperationScaffold(
     var requiresNetwork by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(online) { if (online) requiresNetwork = false }
     FollowSubmission(form, callbacks)
-    GuardUnconfirmedExit(form, callbacks)
+    GuardUnconfirmedExit(form, onAbandon, callbacks)
     // O teclado decimal do iOS não tem tecla de concluir: Avançar o fecha antes da folha.
     val focusManager = LocalFocusManager.current
     val advance = {
@@ -174,6 +176,7 @@ fun OperationScaffold(
 @Composable
 private fun GuardUnconfirmedExit(
     form: OperationForm,
+    onAbandon: () -> Unit,
     callbacks: OperationCallbacks,
 ) {
     val guard = callbacks.exitGuard
@@ -202,6 +205,7 @@ private fun GuardUnconfirmedExit(
                     onClick = {
                         guard.requested = false
                         guard.armed = false
+                        onAbandon()
                         callbacks.onExit()
                     },
                     modifier = Modifier.heightIn(min = MinTouchTarget),

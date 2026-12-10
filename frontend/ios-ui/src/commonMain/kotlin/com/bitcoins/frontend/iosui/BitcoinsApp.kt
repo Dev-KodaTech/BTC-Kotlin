@@ -3,6 +3,7 @@ package com.bitcoins.frontend.iosui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -54,43 +55,57 @@ import com.bitcoins.frontend.state.trading.SaleViewModel
  * transições e o gesto de voltar padrão do iOS (research.md R-05). A sessão começa sempre anônima
  * (só em memória; D-13), por isso o início é o login. ViewModels por destino com `viewModel { }`
  * (R-18).
+ *
+ * Cada passagem pelo aplicativo, do login ao fim da sessão ([Visit]), tem a própria navegação e o
+ * próprio `ViewModelStore`, descartados juntos ao sair ou expirar: a pilha guardada de cada aba
+ * (`saveState` em [openTab]), os ViewModels dela e o estado `rememberSaveable` das telas não passam
+ * para o cliente seguinte (FR-019; Constitution, isolamento entre tenants).
  */
 @Composable
 fun BitcoinsApp(
     deps: IosUiDependencies,
     modifier: Modifier = Modifier,
 ) {
-    val navController = rememberNavController()
     val session by deps.sessionStore.state.collectAsStateWithLifecycle()
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    // Espelho do `submitting` da tela de operação visível: desabilita a troca de aba (FR-026a).
-    var operationInFlight by rememberSaveable { mutableStateOf(false) }
-    // Operação sem resposta conclusiva na tela: voltar pergunta antes de sair (FR-026).
-    val exitGuard = remember { ExitGuard() }
-    val operationCallbacks =
-        remember(navController) {
-            OperationCallbacks(
-                onInFlightChange = { operationInFlight = it },
-                // A navegação guiada pela sessão leva ao login com o aviso; a tela de operação não navega.
-                onSessionExpired = { deps.sessionStore.expire(notice = UiMessages.EXPIRED_WITH_PENDING_OPERATION) },
-                onCheckStatement = { navController.openTab(Tab.STATEMENT) },
-                exitGuard = exitGuard,
-                onExit = { navController.popBackStack() },
-            )
-        }
-    FollowSession(session, navController)
+    val visit = rememberVisit(session)
+    key(visit) {
+        VisitScope {
+            val navController = rememberNavController()
+            val backStackEntry by navController.currentBackStackEntryAsState()
+            // Espelho do `submitting` da tela de operação visível: desabilita a troca de aba (FR-026a).
+            var operationInFlight by rememberSaveable { mutableStateOf(false) }
+            // Operação sem resposta conclusiva na tela: voltar pergunta antes de sair (FR-026).
+            val exitGuard = remember { ExitGuard() }
+            val operationCallbacks =
+                remember(navController) {
+                    OperationCallbacks(
+                        onInFlightChange = { operationInFlight = it },
+                        // A navegação guiada pela sessão leva ao login com o aviso; a tela de operação não navega.
+                        onSessionExpired = {
+                            deps.sessionStore.expire(
+                                notice = UiMessages.EXPIRED_WITH_PENDING_OPERATION,
+                            )
+                        },
+                        onCheckStatement = { navController.openTab(Tab.STATEMENT) },
+                        exitGuard = exitGuard,
+                        onExit = { navController.popBackStack() },
+                    )
+                }
+            FollowSession(session, navController)
 
-    TabsShell(
-        destination = backStackEntry?.destination,
-        customerName = (session as? SessionState.Active)?.customerName.orEmpty(),
-        operationInFlight = operationInFlight,
-        onSelectTab = navController::openTab,
-        onBack = { exitGuard.onBack { navController.popBackStack() } },
-        modifier = modifier,
-    ) {
-        NavHost(navController = navController, startDestination = Login()) {
-            anonymousArea(deps, navController)
-            customerArea(deps, navController, operationCallbacks)
+            TabsShell(
+                destination = backStackEntry?.destination,
+                customerName = (session as? SessionState.Active)?.customerName.orEmpty(),
+                operationInFlight = operationInFlight,
+                onSelectTab = navController::openTab,
+                onBack = { exitGuard.onBack { navController.popBackStack() } },
+                modifier = modifier,
+            ) {
+                NavHost(navController = navController, startDestination = visit.start) {
+                    anonymousArea(deps, navController)
+                    customerArea(deps, navController, operationCallbacks)
+                }
+            }
         }
     }
 }
@@ -111,7 +126,6 @@ private fun NavGraphBuilder.anonymousArea(
             expired = route.expired,
             notice = route.notice,
             onGoToRegister = { navController.navigate(Register) },
-            timing = deps.loginTiming,
         )
     }
     composable<Register> {
@@ -149,7 +163,6 @@ private fun NavGraphBuilder.customerArea(
                     onGoToPurchase = { navController.navigate(Purchase) },
                     onLogout = deps.sessionStore::logout,
                 ),
-            timing = deps.loginTiming,
         )
     }
     // Operações empilhadas no Início (FR-006a); ao voltar, o Início é recomposto e atualiza o saldo.
@@ -290,10 +303,8 @@ private fun NavHostController.positionEntry(entry: NavBackStackEntry): NavBackSt
     remember(entry) { getBackStackEntry<PositionTab>() }
 
 /**
- * Navegação guiada pela sessão, como na web: ao entrar, vai ao Início; ao expirar, ao login com o
- * aviso e o motivo ([SessionState.Expired.notice]); ao sair, ao login limpo. O histórico é limpo nos
- * dois sentidos, para o voltar não reabrir a outra área. É o único ponto que leva ao login por fim
- * de sessão (data-model.md §1.1).
+ * Ao entrar, vai ao Início e limpa o histórico, para o voltar não reabrir o login. O fim da sessão
+ * troca a passagem inteira ([rememberVisit]).
  */
 @Composable
 private fun FollowSession(
@@ -301,19 +312,8 @@ private fun FollowSession(
     navController: NavHostController,
 ) {
     LaunchedEffect(session) {
-        val destination = navController.currentDestination
-        when (session) {
-            is SessionState.Active -> {
-                if (destination.isAnonymousArea()) navController.navigateClearingHistory(HomeTab)
-            }
-
-            is SessionState.Expired -> {
-                navController.navigateClearingHistory(Login(expired = true, notice = session.notice))
-            }
-
-            SessionState.Anonymous -> {
-                if (!destination.isAnonymousArea()) navController.navigateClearingHistory(Login())
-            }
+        if (session is SessionState.Active && navController.currentDestination.isAnonymousArea()) {
+            navController.navigateClearingHistory(HomeTab)
         }
     }
 }

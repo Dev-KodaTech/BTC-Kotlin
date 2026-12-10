@@ -166,7 +166,9 @@ Com a API no ar e o app no simulador, em menos de 10 minutos (SC-001):
 1. **Cadastro e login automático** (US1): Cadastre-se → nome, email, senha → Criar conta. Esperado:
    abre a aba **Início** sem pedir credenciais; saldo `R$ 0,00`, cotação com os dois preços e
    `dd/MM/yyyy HH:mm`, volume do dia; barra com Início, Posição, Extrato e Cotações. Tempo até a tela
-   inicial com saldo e cotação < 3 s (SC-002).
+   inicial com saldo e cotação < 3 s (SC-002). Medido em T063 (26 logins no iPhone, p95 531 ms) com
+   marcações temporárias no console, retiradas depois (T120); para medir de novo, cronometre do toque
+   em Entrar até saldo e cotação visíveis.
 2. **Depósito** (US2): Início → Depositar → digite `1000` → o campo mostra `1.000,00` → Avançar →
    folha "Depositar R$ 1.000,00" → Cancelar (nada é enviado) → Avançar → **Confirmar**. Esperado:
    depósito efetivado, novo saldo; Mailpit (http://localhost:8025) recebeu o email.
@@ -240,6 +242,10 @@ e iPad Pro 11-inch), retrato e paisagem:
    de 2026 às 14 horas e 30 minutos"; avisos de defasagem e erros anunciados ao surgir; cada
    controle com nome e papel; gráfico com resumo falado e lista equivalente ponto a ponto. Em
    aparelho real: Ajustes → Acessibilidade → VoiceOver e complete o fluxo da seção 7 só com o leitor.
+   Repita com o aparelho em inglês (Ajustes → Geral → Idioma e Região → English, `en-US`). Esperado:
+   na folha de confirmação e no seletor de período do extrato, tudo anunciado em português (véu sem
+   descrição; "Mês anterior", "Próximo mês", "Ano anterior", "Próximo ano"; "9 de dezembro de 2026,
+   hoje"); nenhum "Close sheet", "Change to next month" ou "Today" (FR-004; research.md R-06, T119).
 4. **Auditoria automática**: Accessibility Inspector → aba **Audit** → Run Audit em cada tela.
    Esperado: nenhum aviso de "element has no description", "hit area too small" ou "insufficient
    contrast" (a auditoria mede contraste de texto).

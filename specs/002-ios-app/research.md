@@ -298,11 +298,11 @@ https://repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-backhandler/1.13.0/
   `title = null`, `headline = null` e `showModeToggle = false` tiram os rótulos internos. Motivo
   decisivo, além do CMP-7870: o `DateRangePicker` não deixa escolher o fim antes do início, e a
   US4 cenário 2 pede que esse período seja recusado com a mensagem da 001 antes do envio (D-8). O
-  idioma do calendário é fixado com `DatePickerState(locale = NSLocale("pt_BR"))` (no iOS o
+  idioma do calendário era fixado com `DatePickerState(locale = NSLocale("pt_BR"))` (no iOS o
   `CalendarLocale` é `NSLocale`); `PeriodPickerDialogTest` confere no simulador que o mês aparece em
   pt-BR e que nenhum texto em inglês ("Select", "Cancel", "OK") é exibido. Os rótulos de
-  acessibilidade das setas de mês continuam vindo do Material 3 e são conferidos no aparelho
-  (T089, T115).
+  acessibilidade das setas de mês vinham do Material 3: substituídos pelo calendário próprio em
+  T119 (desfecho abaixo).
 - **Auditoria de FR-004 e acessibilidade (T107, 2026-12-09, revisão de código)**: textos próprios em
   pt-BR em todo componente com texto interno que o código alcança: `TopAppBar` (só o título e o
   "Voltar" próprios), `NavigationSuiteScaffold` (rótulos das abas), revelar senha ("Mostrar"/
@@ -314,6 +314,27 @@ https://repo1.maven.org/maven2/org/jetbrains/compose/ui/ui-backhandler/1.13.0/
   véu da folha ("Close sheet") e o título do painel ("Bottom Sheet"), sem parâmetro público para
   trocar, e as setas de mês e o seletor de ano do `DatePicker`; se forem anunciados em inglês, a
   saída é registrar a exceção em Complexity Tracking ou trocar a folha por um `AlertDialog`.
+  **Desfecho (T119, 2026-12-09, leitura do código do Compose Multiplatform 1.13.0)**: no iOS, os
+  textos internos do Material 3 vêm de `getString(Strings.…)`, traduzidos pelo `Locale.current`,
+  que no iOS é `NSLocale.preferredLanguages` (o idioma do aparelho, `PlatformLocale.darwin.kt`); não
+  há parâmetro nem `CompositionLocal` público para fixar o pt-BR. Com o aparelho em `en-US`, portanto,
+  saem em inglês. O VoiceOver lê `contentDescription`, rótulos de ação e `stateDescription`, mas
+  `paneTitle` não é mapeado em `Accessibility.ios.kt`: o título "Bottom Sheet" e o "Dialog" do
+  `AlertDialog` não são anunciados, e o `AlertDialog` (aviso de operação não confirmada) fica. São
+  anunciados em inglês o véu da `ModalBottomSheet` ("Close sheet", `contentDescription` com ação de
+  toque) e, no `DatePicker`, as setas ("Change to next month", "Change to previous month"), o seletor
+  de ano ("Activate to change the year", "Navigate to year …") e o dia de hoje ("Today"). Decisão,
+  sem exceção (FR-004 não admite outro idioma): (a) a folha de confirmação passou a ser própria,
+  sobre o `Dialog` do Compose (sem texto interno), presa à base, com véu sem semântica (tocar fora
+  cancela; Cancelar é o caminho pelo VoiceOver) e sem arrastar; (b) o `DatePicker` e o
+  `DatePickerDialog` deram lugar a um calendário próprio (`MonthCalendar`) num `Dialog` do Compose:
+  mês por extenso no cabeçalho (anunciado a cada troca), "Mês anterior", "Próximo mês", "Ano
+  anterior", "Próximo ano", dias falados por extenso ("9 de dezembro de 2026, hoje") com estado de
+  selecionado e semana de domingo a sábado. Com isso sai o `NSLocale` de `ios-ui` (exceção de T113
+  retirada do Complexity Tracking). `ConfirmationSheetTest` e `PeriodPickerDialogTest`
+  (`assertNoMaterialEnglish`) conferem no simulador do CI, em inglês, que nenhum texto em inglês do
+  Material 3 aparece nem é anunciado. A conferência com VoiceOver no aparelho em `en-US` continua no
+  quickstart.
 - **Medição de contraste** (SC-008): (a) teste automatizado em `core/commonTest` (executado em
   `iosSimulatorArm64Test` no CI) calcula a razão WCAG 2.x (luminância relativa) de cada par
   texto/fundo e ícone/fundo dos dois esquemas, exigindo 4,5:1 e 3:1; (b) auditoria do Accessibility

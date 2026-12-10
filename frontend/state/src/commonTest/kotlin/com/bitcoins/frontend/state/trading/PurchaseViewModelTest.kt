@@ -448,6 +448,43 @@ class PurchaseViewModelTest {
             assertEquals(listOf("chave-0", "chave-1", "chave-2"), trading.purchaseKeys)
         }
 
+    /** "Sair" no aviso de operação não confirmada abandona o pedido: o mesmo valor depois é outra intenção (FR-025). */
+    @Test
+    fun abandoningAnUnconfirmedRequestMakesTheSameAmountANewIntentWithANewKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            trading.purchaseResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+            viewModel.submit()
+            assertEquals(OperationOutcome.UNCONFIRMED, viewModel.state.value.outcome)
+
+            viewModel.abandon()
+            viewModel.onAmountChange("100")
+            trading.purchaseResult = ApiResult.Success(FakeTradingApi.purchase)
+            viewModel.submit()
+
+            assertEquals(listOf("chave-0", "chave-1"), trading.purchaseKeys)
+        }
+
+    @Test
+    fun abandoningDiscardsOnlyTheUnconfirmedRequestOnScreen() =
+        runTest {
+            trading.purchaseResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+            viewModel.onAmountChange("200")
+            viewModel.submit()
+
+            viewModel.abandon()
+            trading.purchaseResult = ApiResult.Success(FakeTradingApi.purchase)
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+            viewModel.onAmountChange("200")
+            viewModel.submit()
+
+            // O pedido de 100 continua pendente (mesma chave); o de 200, abandonado, é outra intenção.
+            assertEquals(listOf("chave-0", "chave-1", "chave-0", "chave-2"), trading.purchaseKeys)
+        }
+
     @Test
     fun anExpiredSessionDuringTheSubmissionIsReportedAsSuch() =
         runTest {

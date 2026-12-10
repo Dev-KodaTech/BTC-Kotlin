@@ -57,6 +57,7 @@ fun PurchaseScreen(
         connectivity = connectivity,
         onAmountChange = viewModel::onAmountChange,
         onSubmit = viewModel::submit,
+        onAbandon = viewModel::abandon,
         callbacks = callbacks,
         modifier = modifier,
         reference = {

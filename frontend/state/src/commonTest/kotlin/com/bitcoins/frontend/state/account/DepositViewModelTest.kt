@@ -465,6 +465,43 @@ class DepositViewModelTest {
             assertEquals(listOf("chave-0", "chave-1", "chave-2"), api.depositKeys)
         }
 
+    /** "Sair" no aviso de operação não confirmada abandona o pedido: o mesmo valor depois é outra intenção (FR-025). */
+    @Test
+    fun abandoningAnUnconfirmedRequestMakesTheSameAmountANewIntentWithANewKey() =
+        runTest {
+            viewModel.onAmountChange("100")
+            api.depositResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+            viewModel.submit()
+            assertEquals(OperationOutcome.UNCONFIRMED, viewModel.state.value.outcome)
+
+            viewModel.abandon()
+            viewModel.onAmountChange("100")
+            api.depositResult = ApiResult.Success(FakeAccountApi.deposit)
+            viewModel.submit()
+
+            assertEquals(listOf("chave-0", "chave-1"), api.depositKeys)
+        }
+
+    @Test
+    fun abandoningDiscardsOnlyTheUnconfirmedRequestOnScreen() =
+        runTest {
+            api.depositResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+            viewModel.onAmountChange("200")
+            viewModel.submit()
+
+            viewModel.abandon()
+            api.depositResult = ApiResult.Success(FakeAccountApi.deposit)
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+            viewModel.onAmountChange("200")
+            viewModel.submit()
+
+            // O pedido de 100 continua pendente (mesma chave); o de 200, abandonado, é outra intenção.
+            assertEquals(listOf("chave-0", "chave-1", "chave-0", "chave-2"), api.depositKeys)
+        }
+
     @Test
     fun anExpiredSessionDuringTheSubmissionIsReportedAsSuch() =
         runTest {

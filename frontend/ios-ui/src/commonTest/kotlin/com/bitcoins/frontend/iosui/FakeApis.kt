@@ -44,7 +44,8 @@ import kotlin.time.Instant
 
 // APIs falsas em memória para os testes de interface (specs/002-ios-app/research.md R-07). Cada
 // operação registra a chave `Idempotency-Key` recebida; `hold` segura a próxima resposta até ser
-// completado, para ver a tela durante o envio; `nextFailure` responde uma vez com a falha dada.
+// completado, para ver a tela durante o envio; `nextFailure` responde uma vez com a falha dada;
+// `holdReads` segura as leituras (extrato e posição) até ser completado.
 
 /**
  * Saldo em centavos e movimentações compartilhados entre a conta e a negociação, como no backend.
@@ -135,6 +136,7 @@ class FakeAccountApi(
     val depositRequests = mutableListOf<AmountRequest>()
     val depositKeys = mutableListOf<String>()
     var hold: CompletableDeferred<Unit>? = null
+    var holdReads: CompletableDeferred<Unit>? = null
     var nextFailure: ApiResult<DepositResponse>? = null
     private val executed = mutableMapOf<String, DepositResponse>()
 
@@ -172,6 +174,7 @@ class FakeAccountApi(
         page: Int,
         size: Int,
     ): ApiResult<StatementResponse> {
+        holdReads?.await()
         val entries = ledger.entries.reversed()
         val pageItems = entries.drop(page * size).take(size)
         val totalPages = (entries.size + size - 1) / size
@@ -194,6 +197,7 @@ class FakeTradingApi(
     val purchaseRequests = mutableListOf<AmountRequest>()
     val purchaseKeys = mutableListOf<String>()
     var hold: CompletableDeferred<Unit>? = null
+    var holdReads: CompletableDeferred<Unit>? = null
     var nextFailure: ApiResult<PurchaseResponse>? = null
     val saleRequests = mutableListOf<AmountRequest>()
     val saleKeys = mutableListOf<String>()
@@ -310,8 +314,10 @@ class FakeTradingApi(
         return ApiResult.Success(response)
     }
 
-    override suspend fun position(): ApiResult<PositionResponse> =
-        ApiResult.Success(PositionResponse(QUOTE, investments.toList()))
+    override suspend fun position(): ApiResult<PositionResponse> {
+        holdReads?.await()
+        return ApiResult.Success(PositionResponse(QUOTE, investments.toList()))
+    }
 
     override suspend fun dailyVolume(): ApiResult<DailyVolumeResponse> =
         ApiResult.Success(DailyVolumeResponse(date = "2026-12-09", boughtBtc = "0.00300000", soldBtc = "0.00050000"))
@@ -355,7 +361,10 @@ class FakeBackend {
         )
 
     /** Entra direto, sem passar pelo login (para os testes que começam no Início). */
-    fun signIn() = sessionStore.start("token-1", Instant.parse(FAR_FUTURE), CUSTOMER_NAME, CUSTOMER_EMAIL)
+    fun signIn(
+        name: String = CUSTOMER_NAME,
+        email: String = CUSTOMER_EMAIL,
+    ) = sessionStore.start("token-$email", Instant.parse(FAR_FUTURE), name, email)
 }
 
 /** `IosUiDependencies` sobre um [FakeBackend] novo. */

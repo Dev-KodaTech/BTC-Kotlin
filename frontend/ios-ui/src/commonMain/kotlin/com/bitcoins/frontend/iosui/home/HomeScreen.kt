@@ -39,7 +39,6 @@ import com.bitcoins.frontend.iosui.common.CardTitle
 import com.bitcoins.frontend.iosui.common.CurrencyText
 import com.bitcoins.frontend.iosui.common.DateTimeText
 import com.bitcoins.frontend.iosui.common.FreshnessNotice
-import com.bitcoins.frontend.iosui.common.LoginTiming
 import com.bitcoins.frontend.iosui.common.RefreshOnTriggers
 import com.bitcoins.frontend.iosui.common.ValueLine
 import com.bitcoins.frontend.state.UiMessages
@@ -62,12 +61,8 @@ fun HomeScreen(
     refreshTriggers: Flow<RefreshReason>,
     actions: HomeActions,
     modifier: Modifier = Modifier,
-    timing: LoginTiming? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    // SC-002: marca uma vez por entrada no Início, quando saldo e cotação já estão na tela.
-    val ready = state.balance != null && state.quote !is QuoteUiState.Loading
-    LaunchedEffect(ready) { if (ready) timing?.homeReady() }
     LaunchedEffect(viewModel) { viewModel.refresh() }
     RefreshOnTriggers(refreshTriggers, viewModel::refresh)
     // O indicador do puxar só aparece quando já há saldo; a primeira leitura usa o LoadingState do cartão.

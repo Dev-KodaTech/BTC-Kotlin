@@ -168,7 +168,7 @@ Não há `contracts/` nesta feature: o contrato é o da 001
 │   │   │                                     # navigationevent-compose, lifecycle-*-compose; ui-test em commonTest
 │   │   └── src/
 │   │       ├── commonMain/kotlin/.../iosui/
-│   │       │   ├── BitcoinsApp.kt            # NavHost, 4 abas (NavigationSuiteScaffold), FollowSession
+│   │       │   ├── BitcoinsApp.kt            # NavHost, 4 abas (NavigationSuiteScaffold), FollowSession; Visit.kt: escopo por sessão
 │   │       │   ├── Routes.kt                 # rotas @Serializable: HomeTab, PositionTab, StatementTab, QuotesTab,
 │   │       │   │                             # Deposit, Purchase, Sale, InvestmentDetail, EntryDetail, Login, Register
 │   │       │   ├── shell/TabsShell.kt        # suíte de navegação, operationInFlight, nome do cliente, Sair
@@ -231,9 +231,9 @@ app (web) ──▶ ui ──▶ state, core          (inalterado; ui importa Qu
 
 - `state` define as portas `Connectivity` e `AppLifecycle`; `ios-app` as implementa. `ios-ui` só
   recebe os `StateFlow`/`Flow` das portas via parâmetros.
-- `ios-ui` não importa `platform.*`, com uma exceção registrada em Complexity Tracking:
-  `NSLocale` em `account/PeriodPickerDialog.kt`, para fixar o calendário em pt-BR (T113); `state`,
-  `data` e `core` não têm código em `iosMain` além de `DarwinApiClient.kt` em `data`.
+- `ios-ui` não importa `platform.*` (a exceção do `NSLocale` em `account/PeriodPickerDialog.kt`,
+  T113, saiu com o calendário próprio, T119); `state`, `data` e `core` não têm código em `iosMain`
+  além de `DarwinApiClient.kt` em `data`.
 - A composição é manual em `AppDependencies.kt`, espelhando `Main.kt` da web.
 
 ## Arquitetura do aplicativo
@@ -257,7 +257,7 @@ Vender conferem `online` no toque em Avançar, antes da folha (FR-008a, FR-021).
 ### Operações e idempotência (FR-008a, FR-025, FR-026, FR-026a)
 
 Tela de operação → `CurrencyField` (teclado decimal, `AmountEntry.normalize`) → Avançar →
-`ConfirmationSheet` (`ModalBottomSheet`: "Depositar R$ 1.000,00", Confirmar/Cancelar) → Confirmar
+`ConfirmationSheet` (folha própria sobre o `Dialog` do Compose, sem `ModalBottomSheet`, T119: "Depositar R$ 1.000,00", Confirmar/Cancelar) → Confirmar
 chama `viewModel.submit()`, que gera ou reaproveita a chave via `PendingRequests` e envia. Durante
 `submitting`: `SubmittingIndicator` com `liveRegion`, `NavigationBackHandler(isBackEnabled = true)`
 e abas desabilitadas. Resposta: `Confirmed`/`Refused`/`Unconfirmed` (este com "Tentar de novo" com
@@ -267,9 +267,12 @@ a mesma chave e "Conferir extrato"). Fluxo completo em data-model.md, seção 5.
 
 `NavigationSuiteScaffold` com quatro abas (Início, Posição, Extrato, Cotações) e um `NavHost` com
 as transições padrão do iOS; destinos de operação e de detalhe empilhados na aba de origem; estado
-de cada aba preservado (`saveState`/`restoreState`). `FollowSession` (como na web) leva ao Início ao
-entrar e ao login ao sair ou expirar, limpando o histórico; é o único ponto que navega para o login e
-leva `Expired.notice` (data-model.md §1.1) consigo. No iPad (largura expandida),
+de cada aba preservado (`saveState`/`restoreState`) dentro da sessão. `FollowSession` (como na web)
+leva ao Início ao entrar, limpando o histórico. Ao sair ou expirar, `rememberVisit` (`Visit.kt`)
+troca a passagem inteira: `NavController` e `ViewModelStore` novos, com o login (e
+`Expired.notice`, data-model.md §1.1) como destino inicial; a pilha guardada de cada aba e os
+ViewModels dela são descartados com a passagem anterior, e nada passa ao cliente seguinte (FR-019,
+T117). É o único ponto que leva ao login por fim de sessão. No iPad (largura expandida),
 `TwoPaneLayout` mostra lista e detalhe lado a lado em Posição e Extrato; a barra de navegação vira
 lateral. Detalhes em research.md R-04 e R-05.
 
@@ -344,7 +347,6 @@ Itens além do mínimo, com a necessidade concreta (Constitution V).
 | Job de CI em runner macOS (R-12) | Única forma de rodar `iosSimulatorArm64Test` e os testes de UI do simulador: o Mac de desenvolvimento é Intel e o Compose 1.13.0 não publica `iosX64`. | Verificação só local é impossível neste hardware; sem o job, os testes iOS nunca rodariam. |
 | Módulos `ios-ui` e `ios-app` separados | `ios-ui` é testável no simulador sem UIKit nem Network.framework; `ios-app` isola a composição e o interop (Constitution I). | Um módulo só misturaria telas e interop, e os testes de UI arrastariam `platform.*`. |
 | detekt em versão alpha | Herdado do `frontend` (ADR 0006); os módulos novos usam a mesma configuração. | Idem ADR 0006. |
-| Exceção à fronteira de `ios-ui`: `import platform.Foundation.NSLocale` em `account/PeriodPickerDialog.kt` (T113) | FR-004: o calendário do seletor de período precisa ficar em pt-BR mesmo com o aparelho em outro idioma (CMP-7870). O `DatePickerState` só aceita `CalendarLocale`, que no iOS é `NSLocale`, e o Compose não tem API pública que o produza a partir de uma tag de idioma (`Locale.platformLocale` é `internal`). É a única importação de `platform.*` em `ios-ui`: uma linha, um tipo de valor do Foundation, sem UIKit nem Network.framework (research.md R-06). | Injetar o `CalendarLocale` a partir de `ios-app` (campo em `IosUiDependencies` ou `CompositionLocal`) mudaria as dependências de todas as telas por um único seletor, e o `PeriodPickerDialogTest`, em `ios-ui`, continuaria importando `NSLocale` para fornecer o pt-BR; deixar o locale do aparelho mostraria o mês em inglês (FR-004). |
 
 ## Fases
 

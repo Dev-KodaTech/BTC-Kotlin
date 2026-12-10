@@ -13,6 +13,7 @@ import com.bitcoins.frontend.state.cache.ReadCache
 import com.bitcoins.frontend.state.formatDateTime
 import com.bitcoins.frontend.state.isInconclusive
 import com.bitcoins.frontend.state.operationOutcome
+import com.bitcoins.frontend.state.session.PendingKey
 import com.bitcoins.frontend.state.session.PendingOperation
 import com.bitcoins.frontend.state.session.PendingRequests
 import com.bitcoins.shared.constants.ErrorCode
@@ -97,7 +98,24 @@ class DepositViewModel(
         }
     }
 
+    /**
+     * Chave do último envio sem resposta conclusiva, enquanto ele é o resultado mostrado; `null` sem
+     * pedido não confirmado na tela.
+     */
+    private var unconfirmedKey: PendingKey? = null
+
+    /**
+     * O cliente saiu pelo aviso de operação não confirmada (FR-026): o pedido é abandonado, e a chave
+     * dele é descartada. Uma nova depósito do mesmo valor é outra intenção, com chave nova (FR-025). As
+     * chaves pendentes de outros valores continuam guardadas.
+     */
+    fun abandon() {
+        unconfirmedKey?.let(pending::conclude)
+        unconfirmedKey = null
+    }
+
     fun onAmountChange(value: String) {
+        unconfirmedKey = null
         mutableState.update {
             it.copy(amount = value, amountError = null, error = null, confirmation = null, outcome = null)
         }
@@ -118,11 +136,12 @@ class DepositViewModel(
                 }
             }
         mutableState.value = current.copy(submitting = true, error = null, confirmation = null, outcome = null)
+        unconfirmedKey = null
         val key = pending.keyFor(PendingOperation.DEPOSIT, amount)
         viewModelScope.launch {
             val result = api.deposit(AmountRequest(amount), key.value)
             if (result is ApiResult.Success) cache.balance.put(BalanceResponse(result.value.balance))
-            if (!result.isInconclusive()) pending.conclude(key)
+            if (result.isInconclusive()) unconfirmedKey = key else pending.conclude(key)
             mutableState.update { it.afterResponse(result) }
         }
     }
