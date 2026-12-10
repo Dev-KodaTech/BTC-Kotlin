@@ -16,6 +16,7 @@ import com.bitcoins.frontend.state.platform.Connectivity
 import com.bitcoins.frontend.state.platform.refreshTriggers
 import com.bitcoins.frontend.state.session.InMemorySessionStorage
 import com.bitcoins.frontend.state.session.PendingRequests
+import com.bitcoins.frontend.state.session.SessionScope
 import com.bitcoins.frontend.state.session.SessionStore
 import com.bitcoins.shared.contracts.AmountRequest
 import com.bitcoins.shared.contracts.BalanceResponse
@@ -37,6 +38,8 @@ import com.bitcoins.shared.contracts.ReinvestmentResponse
 import com.bitcoins.shared.contracts.SaleResponse
 import com.bitcoins.shared.contracts.StatementResponse
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlin.time.Clock
@@ -346,12 +349,19 @@ class FakeBackend {
     private val storage = InMemorySessionStorage()
     private var generatedKeys = 0
     val sessionStore = SessionStore(storage) { Clock.System.now() }
+    private val readCache = ReadCache { Clock.System.now() }
+
+    init {
+        // Como em IosAppDependencies: sair ou expirar apaga a sessão e a cópia para leitura (FR-019).
+        // Unconfined: a limpeza roda dentro de logout()/expire(), antes do login seguinte.
+        SessionScope(sessionStore, storage, readCache, CoroutineScope(Dispatchers.Unconfined))
+    }
 
     val dependencies =
         IosUiDependencies(
             sessionStore = sessionStore,
             pendingRequests = PendingRequests(storage, sessionStore::customerEmail) { "chave-${generatedKeys++}" },
-            readCache = ReadCache { Clock.System.now() },
+            readCache = readCache,
             connectivity = connectivity,
             refreshTriggers = refreshTriggers(lifecycle, connectivity),
             identityApi = identity,
