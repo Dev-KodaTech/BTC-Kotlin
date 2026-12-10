@@ -4,9 +4,14 @@
 - **Tested**: 2026-12-09
 - **Assessment**: ./assessment.md
 - **Fix**: ./fix.md
-- **Result**: partial
+- **Result**: verified
 
 ## Summary
+
+**Atualização (CI, commit `1a36c55`, run `48459113092`)**: o job `ios` passou. A tarefa
+`:ios-ui:iosSimulatorArm64Test` foi executada (não `SKIPPED`) no runner arm64 e terminou sem falhas,
+incluindo os dois casos de `SessionIsolationTest`, que antes falhavam. Resultado promovido de
+`partial` para `verified`. O texto abaixo é a verificação local original.
 
 A correção compila, linka e passa no lint. O módulo `state`, onde fica o `SessionScope`, continua
 verde. Mas a reprodução (`SessionIsolationTest` no simulador iOS arm64) **não foi executada**: a
@@ -23,7 +28,7 @@ resultado fica em `partial` até o job `ios` do CI passar.
 | Regression suite (ios-ui, 31 testes) | `:ios-ui:iosSimulatorArm64Test` | not-run | Mesmo motivo. Análise estática: nenhum outro teste que usa `FakeBackend` chama `logout()`/`expire()`/"Sair" |
 | Regression suite (state) | `./gradlew :state:wasmJsNodeTest` | pass | 296 testes, 0 falhas; `SessionScopeTest`: 3/3. O módulo `state` não mudou (resultado do cache do Gradle, entradas idênticas) |
 | Lint / type-check | `./gradlew ktlintCheck detekt` (todos os módulos, como o passo do CI) | pass | Rodado no `/speckit-bug-fix`; `:ios-ui:ktlintCheck :ios-ui:detekt` reconfirmados UP-TO-DATE após a mudança |
-| CI (job `ios`, PR #7) | push da branch `002-ios-app` | not-run | A correção ainda não foi commitada nem enviada. Push é ação externa e fica para o usuário autorizar |
+| CI (job `ios`, PR #7) | push de `1a36c55` em `002-ios-app` → run `48459113092` | pass | Job `ios` ✓ (3m50s): `:ios-ui:iosSimulatorArm64Test` executado no simulador arm64, sem falhas; job `build` ✓ |
 
 ## Output Excerpts
 
@@ -63,6 +68,9 @@ SessionIsolationTest.theNextCustomerSeesNothingOfThePreviousOneAfterLogout[iosSi
   fix.md, Follow-ups. A correção não muda isso.
 
 ## Recommendation
+
+**Fechar o bug: verificado no CI.** (Recomendação original abaixo.)
+
 
 Manter aberto até o CI confirmar. Commitar a correção (`FakeApis.kt` e os relatórios em
 `.specify/bugs/session-isolation-cache/`) e fazer push em `002-ios-app`. Se o job `ios` do PR #7
