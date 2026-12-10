@@ -1,0 +1,46 @@
+# Bug Fix: Job `ios` do CI falha em `Sc001FlowTest` ("Reinvestimento da sobra" fora da tela)
+
+- **Slug**: iso-ci
+- **Fixed**: 2026-12-09
+- **Assessment**: ./assessment.md
+- **Status**: applied
+
+## Summary
+
+O `Sc001FlowTest` passou a rolar até os nós do resultado da venda antes de conferi-los ou clicá-los.
+Na largura de iPhone (400 dp) imposta pelo commit `d5c0e1e`, o card da venda é mais alto que a janela
+do teste, e "Reinvestimento da sobra" e "Ver posição" ficavam abaixo da dobra do `verticalScroll`.
+
+## Changes
+
+| File | Change | Notes |
+|------|--------|-------|
+| `frontend/ios-ui/src/commonTest/kotlin/com/bitcoins/frontend/iosui/Sc001FlowTest.kt` | modified | `performScrollTo()` antes de `assertIsDisplayed()` em "Reinvestimento da sobra" e antes de `performClick()` em "Ver posição"; import de `performScrollTo` |
+
+## Diff Highlights
+
+```kotlin
+// O card da venda é longo na largura de iPhone: o reinvestimento fica abaixo da dobra.
+onNodeWithText("Reinvestimento da sobra").performScrollTo().assertIsDisplayed()
+...
+onNodeWithText("Ver posição").performScrollTo().performClick()
+```
+
+## Tests Added or Updated
+
+- `Sc001FlowTest.registerDepositPurchaseAndSellOnTheDevice` — confere que o reinvestimento da sobra fica visível ao rolar a tela de venda e que "Ver posição" é alcançável na largura de iPhone.
+
+## Local Verification
+
+- Commands run: `./gradlew :ios-ui:ktlintCheck :ios-ui:detekt :ios-ui:iosSimulatorArm64Test --device "iPhone 17"` → `BUILD SUCCESSFUL`. Lint, `compileTestKotlinIosSimulatorArm64` e `linkDebugTestIosSimulatorArm64` passaram.
+- **Limitação**: a tarefa `:ios-ui:iosSimulatorArm64Test` foi **SKIPPED** (`onlyIf 'Task is enabled' is false`). A máquina local é um Mac Intel (x86_64, i9-9880H), e o Kotlin desabilita testes `iosSimulatorArm64` fora de Apple Silicon. A execução real do teste **não foi verificada localmente**, só no CI (macos-15, arm64).
+- Manual checks: `performScrollTo()` exige ancestral rolável; `OperationLayout` (`OperationScaffold.kt`) usa `verticalScroll`, como a avaliação apontou.
+
+## Deviations from Assessment
+
+- A avaliação sugeria aplicar `performScrollTo()` também a "0,00037893 BTC". Não apliquei: esse nó fica acima do bloco do reinvestimento, e a asserção da linha 106 já passava no CI. A mudança ficou restrita aos dois nós abaixo da dobra.
+
+## Follow-ups
+
+- Validar no CI: push da branch `002-ios-app` e conferir o job `ios` do workflow `frontend` no PR #7, incluindo os passos que hoje não rodam (testes do `shared`, framework e `xcodebuild`).
+- Se o CI falhar em outro `assertIsDisplayed()` deste teste após a venda (ex.: na aba Extrato), aplicar o mesmo padrão.

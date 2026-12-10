@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.printToString
@@ -104,11 +105,12 @@ class Sc001FlowTest {
             operate("Vender", "100")
             onNodeWithText("Venda realizada").assertIsDisplayed()
             onNodeWithText("0,00037893 BTC").assertIsDisplayed()
-            onNodeWithText("Reinvestimento da sobra").assertIsDisplayed()
+            // O card da venda é longo na largura de iPhone: o reinvestimento fica abaixo da dobra.
+            onNodeWithText("Reinvestimento da sobra").performScrollTo().assertIsDisplayed()
             assertEquals(listOf(AmountRequest("100")), backend.trading.saleRequests)
             assertEquals("600.00", backend.ledger.balance())
 
-            onNodeWithText("Ver posição").performClick()
+            onNodeWithText("Ver posição").performScrollTo().performClick()
             waitForIdle()
             onNodeWithText("Meus investimentos").assertIsDisplayed()
             onAllNodesWithText("R$ 399,07").onFirst().assertIsDisplayed()
