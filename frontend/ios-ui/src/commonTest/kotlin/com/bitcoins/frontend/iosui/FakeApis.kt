@@ -8,6 +8,7 @@ import com.bitcoins.frontend.core.theme.BitcoinsTheme
 import com.bitcoins.frontend.data.AccountApi
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.IdentityApi
+import com.bitcoins.frontend.data.NetworkFailureCause
 import com.bitcoins.frontend.data.QuotationApi
 import com.bitcoins.frontend.data.TradingApi
 import com.bitcoins.frontend.state.cache.ReadCache
@@ -141,7 +142,17 @@ class FakeAccountApi(
     var hold: CompletableDeferred<Unit>? = null
     var holdReads: CompletableDeferred<Unit>? = null
     var nextFailure: ApiResult<DepositResponse>? = null
+
+    /** Executa o próximo depósito e perde a resposta: a operação foi efetivada, mas a tela não sabe (FR-026). */
+    var loseNextResponse = false
+
+    /** Leituras do extrato recebidas. */
+    var statementCalls = 0
     private val executed = mutableMapOf<String, DepositResponse>()
+
+    private companion object {
+        val LOST_RESPONSE = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+    }
 
     override suspend fun balance(): ApiResult<BalanceResponse> = ApiResult.Success(BalanceResponse(ledger.balance()))
 
@@ -168,7 +179,9 @@ class FakeAccountApi(
                     occurredAt = OCCURRED_AT,
                 )
             }
-        return ApiResult.Success(response)
+        val lost = loseNextResponse
+        loseNextResponse = false
+        return if (lost) LOST_RESPONSE else ApiResult.Success(response)
     }
 
     override suspend fun statement(
@@ -177,6 +190,7 @@ class FakeAccountApi(
         page: Int,
         size: Int,
     ): ApiResult<StatementResponse> {
+        statementCalls++
         holdReads?.await()
         val entries = ledger.entries.reversed()
         val pageItems = entries.drop(page * size).take(size)

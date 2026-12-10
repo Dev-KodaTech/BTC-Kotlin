@@ -67,8 +67,10 @@ import kotlinx.coroutines.flow.Flow
  * rolar (VoiceOver) e depois de uma falha. O período invertido é recusado pelo [StatementViewModel]
  * antes do envio, com a mensagem da 001 (US4 cenário 2). Toque numa movimentação abre o detalhe.
  *
- * Lê a primeira página na primeira exibição e a cada atualização (puxar a lista, gatilhos); ao voltar
- * do detalhe, mantém as páginas já acrescentadas e a posição da rolagem.
+ * Lê a primeira página na primeira exibição, sempre que a aba volta a ser exibida ([tabVisit] mudou:
+ * pela troca de aba ou por "Conferir extrato", para mostrar as operações feitas nas outras abas; FR-026,
+ * T123) e a cada atualização (puxar a lista, gatilhos). Ao voltar do detalhe, sem troca de aba no
+ * meio, mantém as páginas já acrescentadas e a posição da rolagem.
  *
  * No iPad em paisagem, a lista e o detalhe da movimentação selecionada ficam lado a lado
  * ([TwoPaneLayout]; FR-007); a seleção sobrevive ao giro e some quando a movimentação deixa a lista
@@ -78,6 +80,7 @@ import kotlinx.coroutines.flow.Flow
 @Composable
 fun StatementScreen(
     viewModel: StatementViewModel,
+    tabVisit: Int,
     refreshTriggers: Flow<RefreshReason>,
     onOpenEntry: (String) -> Unit,
     modifier: Modifier = Modifier,
@@ -85,11 +88,12 @@ fun StatementScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var choosingPeriod by rememberSaveable { mutableStateOf(false) }
     // A lista pode começar pela cópia local (modo somente leitura): a primeira exibição lê da API mesmo
-    // assim; ao voltar do detalhe, só relê se nada foi lido.
-    var read by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(viewModel) {
-        if (!read || !viewModel.state.value.loaded) viewModel.refreshFromStart()
-        read = true
+    // assim. Volta a ler quando a aba volta a ser exibida (outra [tabVisit]); ao voltar do detalhe, na
+    // mesma exibição da aba, só relê se nada foi lido (T123).
+    var readOnVisit by rememberSaveable { mutableStateOf<Int?>(null) }
+    LaunchedEffect(viewModel, tabVisit) {
+        if (readOnVisit != tabVisit || !viewModel.state.value.loaded) viewModel.refreshFromStart()
+        readOnVisit = tabVisit
     }
     RefreshOnTriggers(refreshTriggers, viewModel::refreshFromStart)
     val listState = rememberLazyListState()
