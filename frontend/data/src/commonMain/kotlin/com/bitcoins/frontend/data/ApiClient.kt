@@ -24,7 +24,8 @@ import kotlinx.serialization.SerializationException
 /**
  * Cliente HTTP da API. Toda requisição vai para [baseUrl] seguido do caminho da rota: na web é a
  * mesma origem (`/api/v1`, atrás do NGINX); no iOS é o endereço absoluto lido do `Info.plist`.
- * Usa o `Json` de `/shared`, envia o token da sessão e converte toda falha em [ApiResult].
+ * Usa o `Json` de `/shared`, envia o token da sessão e converte toda falha em [ApiResult], inclusive o
+ * `kotlin.Error("Fail to fetch")` com que o motor Ktor em Wasm sinaliza a rede indisponível.
  *
  * A sessão expirada é decidida pelo `code` da resposta (`UNAUTHENTICATED`), nunca pelo status:
  * `INVALID_CREDENTIALS` também é 401 e é erro da tela de login.
@@ -93,6 +94,7 @@ class ApiClient(
         configure: HttpRequestBuilder.() -> Unit,
     ): ApiResult<T> {
         // A leitura do corpo também é rede: uma conexão que cai no meio dele é falha de rede.
+        // Sem resposta, received fica nulo.
         val received =
             try {
                 val response = http.request(configure)
@@ -100,12 +102,19 @@ class ApiClient(
             } catch (cancellation: CancellationException) {
                 throw cancellation
             } catch (_: Exception) {
-                val cause =
-                    if (networkAvailable()) NetworkFailureCause.PLATFORM_UNAVAILABLE else NetworkFailureCause.OFFLINE
-                return ApiResult.NetworkFailure(cause)
+                null
+            } catch (_: Error) {
+                // O motor Ktor em Wasm sinaliza a rede indisponível com kotlin.Error("Fail to fetch"),
+                // que não é Exception: sem este catch o erro atravessaria data e state sem virar resultado.
+                null
             }
-        return read(received, responseSerializer)
+        return if (received == null) networkFailure() else read(received, responseSerializer)
     }
+
+    private fun networkFailure(): ApiResult.NetworkFailure =
+        ApiResult.NetworkFailure(
+            if (networkAvailable()) NetworkFailureCause.PLATFORM_UNAVAILABLE else NetworkFailureCause.OFFLINE,
+        )
 
     private fun <T> read(
         received: Received,

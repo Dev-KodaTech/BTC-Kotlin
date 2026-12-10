@@ -24,6 +24,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -482,8 +483,12 @@ class DepositViewModelTest {
             assertEquals(listOf("chave-0", "chave-1"), api.depositKeys)
         }
 
+    /**
+     * Sair da tela abandona todo pedido dela ainda sem resposta conclusiva, não só o mostrado: o
+     * pedido pendente só existe enquanto o cliente permanece na tela da operação (FR-025; T122).
+     */
     @Test
-    fun abandoningDiscardsOnlyTheUnconfirmedRequestOnScreen() =
+    fun abandoningDiscardsEveryRequestOfThisScreenLeftWithoutAnswer() =
         runTest {
             api.depositResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
             viewModel.onAmountChange("100")
@@ -498,8 +503,49 @@ class DepositViewModelTest {
             viewModel.onAmountChange("200")
             viewModel.submit()
 
-            // O pedido de 100 continua pendente (mesma chave); o de 200, abandonado, é outra intenção.
-            assertEquals(listOf("chave-0", "chave-1", "chave-0", "chave-2"), api.depositKeys)
+            assertEquals(listOf("chave-0", "chave-1", "chave-2", "chave-3"), api.depositKeys)
+        }
+
+    /** Editar o valor depois da resposta inconclusiva não encerra o pedido: ele continua pendente (T122). */
+    @Test
+    fun editingTheAmountAfterAnUnconfirmedRequestKeepsItPendingUntilAbandoned() =
+        runTest {
+            viewModel.onAmountChange("100")
+            api.depositResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+            viewModel.submit()
+            assertTrue(viewModel.state.value.pendingRequest)
+
+            viewModel.onAmountChange("150")
+            assertNull(viewModel.state.value.outcome)
+            assertTrue(viewModel.state.value.pendingRequest)
+
+            viewModel.abandon()
+            assertFalse(viewModel.state.value.pendingRequest)
+            // Outra tela, depois: o mesmo valor é outra intenção, com chave nova.
+            val next = DepositViewModel(api, pending, clock.cache)
+            next.onAmountChange("100")
+            api.depositResult = ApiResult.Success(FakeAccountApi.deposit)
+            next.submit()
+
+            assertEquals(listOf("chave-0", "chave-1"), api.depositKeys)
+        }
+
+    /** A resposta conclusiva da repetição encerra o pedido; a de outro valor, não (T122). */
+    @Test
+    fun onlyAConclusiveAnswerToTheSameRequestEndsItsPendingState() =
+        runTest {
+            viewModel.onAmountChange("100")
+            api.depositResult = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+            viewModel.submit()
+
+            api.depositResult = ApiResult.Success(FakeAccountApi.deposit)
+            viewModel.onAmountChange("200")
+            viewModel.submit()
+            assertTrue(viewModel.state.value.pendingRequest)
+
+            viewModel.onAmountChange("100")
+            viewModel.submit()
+            assertFalse(viewModel.state.value.pendingRequest)
         }
 
     @Test

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import com.bitcoins.frontend.data.ApiResult
@@ -74,6 +75,36 @@ class UnconfirmedExitTest {
             onNodeWithText(UNCONFIRMED_EXIT_LEAVE).performClick()
             waitForIdle()
             onNodeWithText("Saldo disponível").assertIsDisplayed()
+
+            deposit("1000")
+            onNodeWithText("Depósito realizado").assertIsDisplayed()
+            assertEquals(2, backend.account.depositKeys.size)
+            assertNotEquals(backend.account.depositKeys[0], backend.account.depositKeys[1])
+        }
+
+    /**
+     * Editar o valor depois da resposta inconclusiva não deixa sair sem o aviso, e sair por ele
+     * descarta a chave: um novo depósito do mesmo valor chega à API com outra chave (FR-025; T122).
+     */
+    @Test
+    fun editingTheAmountOfAnUnconfirmedDepositStillAsksAndAbandonsItsKey() =
+        runComposeUiTest {
+            val backend = FakeBackend()
+            setContent { TestHost { BitcoinsApp(backend.dependencies) } }
+            backend.signIn()
+            waitForIdle()
+            backend.account.nextFailure = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
+            deposit("1000")
+
+            onNodeWithTag(AMOUNT_FIELD_TAG).performTextClearance()
+            onNodeWithTag(AMOUNT_FIELD_TAG).performTextInput("500")
+            waitForIdle()
+            onNodeWithContentDescription("Voltar").performClick()
+            waitForIdle()
+            onNodeWithText(UNCONFIRMED_EXIT_TEXT).assertIsDisplayed()
+            onNodeWithText(UNCONFIRMED_EXIT_LEAVE).performClick()
+            waitForIdle()
+            onAllNodesWithText("Avançar").assertCountEquals(0)
 
             deposit("1000")
             onNodeWithText("Depósito realizado").assertIsDisplayed()

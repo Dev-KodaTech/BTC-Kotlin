@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -26,6 +27,7 @@ import com.bitcoins.frontend.iosui.account.EntryDetail
 import com.bitcoins.frontend.iosui.account.StatementScreen
 import com.bitcoins.frontend.iosui.common.ExitGuard
 import com.bitcoins.frontend.iosui.common.OperationCallbacks
+import com.bitcoins.frontend.iosui.common.abandonedWhenCleared
 import com.bitcoins.frontend.iosui.home.HomeActions
 import com.bitcoins.frontend.iosui.home.HomeScreen
 import com.bitcoins.frontend.iosui.identity.LoginScreen
@@ -76,6 +78,15 @@ fun BitcoinsApp(
             var operationInFlight by rememberSaveable { mutableStateOf(false) }
             // Operação sem resposta conclusiva na tela: voltar pergunta antes de sair (FR-026).
             val exitGuard = remember { ExitGuard() }
+            // Trocas de aba nesta passagem: a aba restaurada sabe que voltou a ser exibida (T123).
+            var tabSwitches by rememberSaveable { mutableIntStateOf(0) }
+            val tabs =
+                remember(navController) {
+                    TabNavigation(switches = { tabSwitches }) { tab ->
+                        tabSwitches++
+                        navController.openTab(tab)
+                    }
+                }
             val operationCallbacks =
                 remember(navController) {
                     OperationCallbacks(
@@ -86,7 +97,7 @@ fun BitcoinsApp(
                                 notice = UiMessages.EXPIRED_WITH_PENDING_OPERATION,
                             )
                         },
-                        onCheckStatement = { navController.openTab(Tab.STATEMENT) },
+                        onCheckStatement = { tabs.open(Tab.STATEMENT) },
                         exitGuard = exitGuard,
                         onExit = { navController.popBackStack() },
                     )
@@ -97,13 +108,13 @@ fun BitcoinsApp(
                 destination = backStackEntry?.destination,
                 customerName = (session as? SessionState.Active)?.customerName.orEmpty(),
                 operationInFlight = operationInFlight,
-                onSelectTab = navController::openTab,
+                onSelectTab = tabs.open,
                 onBack = { exitGuard.onBack { navController.popBackStack() } },
                 modifier = modifier,
             ) {
                 NavHost(navController = navController, startDestination = visit.start) {
                     anonymousArea(deps, navController)
-                    customerArea(deps, navController, operationCallbacks)
+                    customerArea(deps, navController, tabs, operationCallbacks)
                 }
             }
         }
@@ -143,6 +154,7 @@ private fun NavGraphBuilder.anonymousArea(
 private fun NavGraphBuilder.customerArea(
     deps: IosUiDependencies,
     navController: NavHostController,
+    tabs: TabNavigation,
     operationCallbacks: OperationCallbacks,
 ) {
     composable<HomeTab> {
@@ -168,7 +180,11 @@ private fun NavGraphBuilder.customerArea(
     // Operações empilhadas no Início (FR-006a); ao voltar, o Início é recomposto e atualiza o saldo.
     composable<Deposit> {
         DepositScreen(
-            viewModel = viewModel { DepositViewModel(deps.accountApi, deps.pendingRequests, deps.readCache) },
+            viewModel =
+                viewModel {
+                    DepositViewModel(deps.accountApi, deps.pendingRequests, deps.readCache)
+                        .abandonedWhenCleared(DepositViewModel::abandon)
+                },
             connectivity = deps.connectivity,
             refreshTriggers = deps.refreshTriggers,
             callbacks = operationCallbacks,
@@ -184,15 +200,15 @@ private fun NavGraphBuilder.customerArea(
                         deps.quotationApi,
                         deps.pendingRequests,
                         deps.readCache,
-                    )
+                    ).abandonedWhenCleared(PurchaseViewModel::abandon)
                 },
             connectivity = deps.connectivity,
             refreshTriggers = deps.refreshTriggers,
             callbacks = operationCallbacks,
         )
     }
-    positionArea(deps, navController, operationCallbacks)
-    statementArea(deps, navController)
+    positionArea(deps, navController, tabs, operationCallbacks)
+    statementArea(deps, navController, tabs)
     composable<QuotesTab> {
         QuotesScreen(
             viewModel = viewModel { QuoteHistoryViewModel(deps.quotationApi, deps.readCache) },
@@ -204,15 +220,20 @@ private fun NavGraphBuilder.customerArea(
 /**
  * Aba Extrato e o detalhe da movimentação empilhado nela (US4). Os dois usam o mesmo
  * [StatementViewModel], guardado na entrada da aba: o detalhe mostra a movimentação já lida, e ao
- * voltar a lista mantém as páginas acrescentadas.
+ * voltar a lista mantém as páginas acrescentadas. A cada troca de aba ([TabNavigation.switches]) o
+ * extrato volta a ser lido ao aparecer, para mostrar as operações feitas nas outras abas (T123).
  */
 private fun NavGraphBuilder.statementArea(
     deps: IosUiDependencies,
     navController: NavHostController,
+    tabs: TabNavigation,
 ) {
     composable<StatementTab> { entry ->
+        // Fixado ao entrar na composição: a troca que tira a aba da tela não a faz reler ao sair.
+        val tabVisit = remember { tabs.switches() }
         StatementScreen(
             viewModel = viewModel(viewModelStoreOwner = entry) { StatementViewModel(deps.accountApi, deps.readCache) },
+            tabVisit = tabVisit,
             refreshTriggers = deps.refreshTriggers,
             onOpenEntry = { navController.navigate(EntryDetail(it)) },
         )
@@ -235,6 +256,7 @@ private fun NavGraphBuilder.statementArea(
 private fun NavGraphBuilder.positionArea(
     deps: IosUiDependencies,
     navController: NavHostController,
+    tabs: TabNavigation,
     operationCallbacks: OperationCallbacks,
 ) {
     composable<PositionTab> { entry ->
@@ -247,7 +269,7 @@ private fun NavGraphBuilder.positionArea(
                     onGoToSale = { navController.navigate(Sale) },
                     // A compra pertence ao Início (FR-006a): seleciona a aba e empilha a compra nela.
                     onGoToPurchase = {
-                        navController.openTab(Tab.HOME)
+                        tabs.open(Tab.HOME)
                         navController.navigate(Purchase)
                     },
                 ),
@@ -274,7 +296,7 @@ private fun NavGraphBuilder.positionArea(
                     deps.quotationApi,
                     deps.pendingRequests,
                     deps.readCache,
-                )
+                ).abandonedWhenCleared(SaleViewModel::abandon)
             }
         val sale by saleViewModel.state.collectAsStateWithLifecycle()
         // Venda confirmada: a posição (e o detalhe por baixo) passa a refletir a venda.
@@ -285,7 +307,10 @@ private fun NavGraphBuilder.positionArea(
             connectivity = deps.connectivity,
             refreshTriggers = deps.refreshTriggers,
             callbacks = operationCallbacks,
-            onBackToPosition = { navController.popBackStack<PositionTab>(inclusive = false) },
+            // Outro pedido da tela ainda sem resposta conclusiva: pergunta antes de sair, como o voltar (T122).
+            onBackToPosition = {
+                operationCallbacks.exitGuard.onBack { navController.popBackStack<PositionTab>(inclusive = false) }
+            },
         )
     }
 }
@@ -326,6 +351,15 @@ private fun NavHostController.navigateClearingHistory(route: Any) {
         launchSingleTop = true
     }
 }
+
+/**
+ * Troca de aba da passagem: [open] troca e conta a troca; [switches] é o total de trocas até agora,
+ * com que a aba restaurada percebe que voltou a ser exibida (T123).
+ */
+private class TabNavigation(
+    val switches: () -> Int,
+    val open: (Tab) -> Unit,
+)
 
 /**
  * Troca de aba preservando a pilha de cada uma (research.md R-05). A raiz da área logada é o Início
