@@ -70,7 +70,8 @@ class FakeLedger {
                 type = type,
                 occurredAt = OCCURRED_AT,
                 operationId = operationId,
-                brlAmount = brlAmount,
+                // `BrlAmount` do contrato (openapi.yaml): sempre 2 casas, como o backend devolve.
+                brlAmount = reais(cents(brlAmount)),
                 btcQuantity = btcQuantity,
                 price = price,
                 investmentId = investmentId,

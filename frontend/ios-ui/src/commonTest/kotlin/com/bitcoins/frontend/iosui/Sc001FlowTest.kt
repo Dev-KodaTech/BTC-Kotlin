@@ -135,8 +135,8 @@ class Sc001FlowTest {
         statement.performScrollToNode(hasText("Resgate") and hasClickAction())
         onNode(hasText("Resgate") and hasClickAction()).performClick()
         waitForIdle()
-        onNodeWithText("Investimento de origem").assertIsDisplayed()
-        onNodeWithText("inv-${backend.trading.purchaseKeys[0]}").assertIsDisplayed()
+        onNodeWithText("Investimento de origem").performScrollTo().assertIsDisplayed()
+        onNodeWithText("inv-${backend.trading.purchaseKeys[0]}").performScrollTo().assertIsDisplayed()
         onAllNodesWithText(OCCURRED_AT_SHOWN).onFirst().assertIsDisplayed()
     }
 
