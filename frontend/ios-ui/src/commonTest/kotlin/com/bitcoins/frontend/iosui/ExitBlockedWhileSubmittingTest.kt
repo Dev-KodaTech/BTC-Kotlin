@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
+import com.bitcoins.frontend.iosui.common.ADVANCE_TAG
 import com.bitcoins.frontend.iosui.common.AMOUNT_FIELD_TAG
 import com.bitcoins.frontend.iosui.common.BACK_BLOCKED_TAG
 import com.bitcoins.frontend.iosui.common.SUBMITTING_TAG
@@ -37,7 +38,7 @@ class ExitBlockedWhileSubmittingTest {
 
             onNodeWithText("Depositar").performClick()
             onNodeWithTag(AMOUNT_FIELD_TAG).performTextInput("1000")
-            onNodeWithText("Avançar").performClick()
+            onNodeWithTag(ADVANCE_TAG).performClick()
             val answer = CompletableDeferred<Unit>()
             backend.account.hold = answer
             onNodeWithText("Confirmar").performClick()

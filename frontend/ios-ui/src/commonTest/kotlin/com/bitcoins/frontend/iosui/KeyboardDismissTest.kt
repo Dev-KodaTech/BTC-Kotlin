@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import com.bitcoins.frontend.iosui.common.ADVANCE_TAG
 import com.bitcoins.frontend.iosui.common.AMOUNT_FIELD_TAG
 import kotlin.test.Test
 
@@ -39,7 +40,7 @@ class KeyboardDismissTest {
 
             onNodeWithTag(AMOUNT_FIELD_TAG).performClick()
             onNodeWithTag(AMOUNT_FIELD_TAG).assertIsFocused()
-            onNodeWithText("Avançar").performClick()
+            onNodeWithTag(ADVANCE_TAG).performClick()
             waitForIdle()
             onNodeWithTag(AMOUNT_FIELD_TAG).assertIsNotFocused()
             onNodeWithText("Confirmar").assertExists()

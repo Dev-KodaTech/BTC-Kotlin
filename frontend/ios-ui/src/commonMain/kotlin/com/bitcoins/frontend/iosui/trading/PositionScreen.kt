@@ -14,7 +14,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -40,12 +43,16 @@ import com.bitcoins.frontend.core.components.ErrorNotice
 import com.bitcoins.frontend.core.components.LoadingState
 import com.bitcoins.frontend.core.components.PrimaryButton
 import com.bitcoins.frontend.core.components.StaleQuoteNotice
+import com.bitcoins.frontend.core.theme.BitcoinsExtraColors
 import com.bitcoins.frontend.core.theme.MinTouchTarget
 import com.bitcoins.frontend.iosui.common.BitcoinText
 import com.bitcoins.frontend.iosui.common.CardTitle
 import com.bitcoins.frontend.iosui.common.CurrencyText
 import com.bitcoins.frontend.iosui.common.DateTimeText
 import com.bitcoins.frontend.iosui.common.FreshnessNotice
+import com.bitcoins.frontend.iosui.common.HeroValue
+import com.bitcoins.frontend.iosui.common.ListRow
+import com.bitcoins.frontend.iosui.common.ReferenceLine
 import com.bitcoins.frontend.iosui.common.RefreshOnTriggers
 import com.bitcoins.frontend.iosui.common.ValueLine
 import com.bitcoins.frontend.iosui.shell.TwoPaneLayout
@@ -57,6 +64,7 @@ import com.bitcoins.frontend.state.trading.PositionTotals
 import com.bitcoins.frontend.state.trading.PositionUiState
 import com.bitcoins.frontend.state.trading.PositionValuation
 import com.bitcoins.frontend.state.trading.PositionViewModel
+import com.bitcoins.frontend.state.trading.VariationTrend
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -156,7 +164,9 @@ private fun PositionList(
             }
 
             state.loaded -> {
-                state.totals?.let { totals -> item(key = "totals") { TotalsCard(totals, actions.onGoToSale, content) } }
+                state.totals?.let { totals ->
+                    item(key = "totals") { TotalsCard(totals, state.valuation, actions, content) }
+                }
                 items(state.investments, key = { it.id }) { investment ->
                     InvestmentCard(
                         item = investment,
@@ -202,41 +212,97 @@ private fun EmptyPosition(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Destaque da posição (canvas de design): valor bruto atual em evidência, resultado com sinal e
+ * ícone, total investido e quantidade, a cotação da avaliação e as ações Vender e Comprar.
+ */
 @Composable
 private fun TotalsCard(
     totals: PositionTotals,
-    onGoToSale: () -> Unit,
+    valuation: PositionValuation?,
+    actions: PositionActions,
     modifier: Modifier = Modifier,
 ) {
-    BitcoinsCard(modifier = modifier, highlighted = true) {
-        CardTitle(if (totals.count == 1) "1 investimento aberto" else "${totals.count} investimentos abertos")
-        ValueLine("Total investido") { CurrencyText(totals.investedAmount) }
-        ValueLine("Quantidade total") { BitcoinText(totals.btcQuantity) }
-        ValueLine("Valor bruto atual") {
-            totals.currentGrossValue?.let { CurrencyText(it, style = MaterialTheme.typography.headlineSmall) }
+    BitcoinsCard(modifier = modifier) {
+        Text(
+            if (totals.count == 1) "1 investimento aberto" else "${totals.count} investimentos abertos",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        HeroValue("Valor bruto atual", support = { TotalsResult(totals) }) {
+            totals.currentGrossValue?.let { CurrencyText(it, style = MaterialTheme.typography.headlineLarge) }
                 ?: Text(UNAVAILABLE)
         }
-        totals.result?.let { result ->
-            ValueLine("Resultado") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CurrencyText(result)
-                    Variation(totals.resultPercent, totals.trend)
-                }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            ValueLine("Total investido", modifier = Modifier.weight(1f)) {
+                CurrencyText(totals.investedAmount, style = MaterialTheme.typography.titleMedium)
+            }
+            ValueLine("Quantidade total", modifier = Modifier.weight(1f)) {
+                BitcoinText(totals.btcQuantity, style = MaterialTheme.typography.titleMedium)
             }
         }
-        OutlinedButton(onClick = onGoToSale, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+        if (valuation is PositionValuation.Quoted) {
+            ReferenceLine("Avaliado pela cotação de") { DateTimeText(valuation.quotedAt) }
+        }
+        TotalsActions(actions)
+    }
+}
+
+/** Resultado da posição: valor com sinal e percentual com ícone (FR-015). */
+@Composable
+private fun TotalsResult(totals: PositionTotals) {
+    val result = totals.result ?: return
+    val colors = BitcoinsExtraColors.current
+    val color =
+        when (totals.trend) {
+            VariationTrend.GAIN -> colors.gain
+            VariationTrend.LOSS -> colors.loss
+            VariationTrend.NONE, null -> MaterialTheme.colorScheme.onSurface
+        }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "Resultado",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        CurrencyText(result, style = MaterialTheme.typography.titleSmall, color = color)
+        Variation(totals.resultPercent, totals.trend, style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TotalsActions(actions: PositionActions) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Button(
+            onClick = actions.onGoToSale,
+            colors = ButtonDefaults.buttonColors(containerColor = BitcoinsExtraColors.current.sell),
+            modifier = Modifier.heightIn(min = MinTouchTarget),
+        ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(BitcoinsIcons.sale, contentDescription = null)
                 Text(SELL)
+            }
+        }
+        OutlinedButton(onClick = actions.onGoToPurchase, modifier = Modifier.heightIn(min = MinTouchTarget)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(BitcoinsIcons.purchase, contentDescription = null)
+                Text("Comprar")
             }
         }
     }
 }
 
 /**
- * Um investimento; o cartão inteiro é o alvo de toque que abre o detalhe. O que está no painel de
- * detalhe ([selected]) fica destacado e é anunciado como selecionado.
+ * Um investimento, como linha de lista: data da compra, valor investido e preço de compra à
+ * esquerda; variação e valor bruto atual à direita. O cartão inteiro é o alvo de toque que abre o
+ * detalhe; o que está no painel de detalhe ([selected]) fica destacado e é anunciado como
+ * selecionado.
  */
 @Composable
 private fun InvestmentCard(
@@ -252,11 +318,20 @@ private fun InvestmentCard(
                 .semantics { this.selected = selected }
                 .clickable(onClickLabel = "Ver detalhes do investimento", role = Role.Button, onClick = onOpen),
     ) {
-        ValueLine("Compra em") { DateTimeText(item.purchasedAt, style = MaterialTheme.typography.titleSmall) }
-        ValueLine("Variação") { Variation(item.variation, item.trend) }
-        ValueLine("Valor investido") { CurrencyText(item.investedAmount) }
-        ValueLine("Preço de compra") { CurrencyText(item.purchasePrice) }
-        ValueLine("Valor bruto atual") { item.currentGrossValue?.let { CurrencyText(it) } ?: Text(UNAVAILABLE) }
+        ListRow(
+            opens = true,
+            subtitle = {
+                ValueLine("Valor investido") { CurrencyText(item.investedAmount) }
+                ValueLine("Preço de compra") { CurrencyText(item.purchasePrice) }
+            },
+            trailing = {
+                Variation(item.variation, item.trend, style = MaterialTheme.typography.titleSmall)
+                item.currentGrossValue?.let { CurrencyText(it, style = MaterialTheme.typography.bodySmall) }
+                    ?: Text(UNAVAILABLE, style = MaterialTheme.typography.bodySmall)
+            },
+        ) {
+            ValueLine("Compra em") { DateTimeText(item.purchasedAt, style = MaterialTheme.typography.titleSmall) }
+        }
     }
 }
 

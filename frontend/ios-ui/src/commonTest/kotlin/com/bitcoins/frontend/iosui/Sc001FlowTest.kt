@@ -28,6 +28,7 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.bitcoins.frontend.data.ApiResult
 import com.bitcoins.frontend.data.NetworkFailureCause
+import com.bitcoins.frontend.iosui.common.ADVANCE_TAG
 import com.bitcoins.frontend.iosui.common.AMOUNT_FIELD_TAG
 import com.bitcoins.frontend.iosui.common.RETRY
 import com.bitcoins.frontend.state.AmountEntry
@@ -158,7 +159,7 @@ class Sc001FlowTest {
         onNodeWithText(verb).performClick()
         waitForIdle()
         onNodeWithTag(AMOUNT_FIELD_TAG).performTextInput(typed)
-        onNodeWithText("Avançar").performClick()
+        onNodeWithTag(ADVANCE_TAG).performClick()
         waitForIdle()
         val title = "$verb ${AmountEntry.display(typed)}"
         // Se a folha não abrir, a falha mostra a tela inteira (todas as raízes, a folha é um popup).
@@ -167,7 +168,7 @@ class Sc001FlowTest {
             val screen = roots.fetchSemanticsNodes().indices.joinToString("\n") { roots[it].printToString() }
             fail("Folha de confirmação sem '$title'. Tela:\n$screen")
         }
-        onNodeWithText(title).assertIsDisplayed()
+        onAllNodesWithText(title).onFirst().assertIsDisplayed()
         onNodeWithText("Confirmar").performClick()
         waitForIdle()
     }

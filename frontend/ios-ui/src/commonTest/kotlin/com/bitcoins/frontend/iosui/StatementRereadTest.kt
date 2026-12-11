@@ -18,6 +18,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.bitcoins.frontend.iosui.account.EMPTY_STATEMENT
+import com.bitcoins.frontend.iosui.common.ADVANCE_TAG
 import com.bitcoins.frontend.iosui.common.AMOUNT_FIELD_TAG
 import com.bitcoins.frontend.iosui.common.CHECK_STATEMENT
 import kotlin.test.Test
@@ -100,7 +101,7 @@ class StatementRereadTest {
         onNodeWithText("Depositar").performClick()
         waitForIdle()
         onNodeWithTag(AMOUNT_FIELD_TAG).performTextInput(typed)
-        onNodeWithText("Avançar").performClick()
+        onNodeWithTag(ADVANCE_TAG).performClick()
         waitForIdle()
         onNodeWithText("Confirmar").performClick()
         waitForIdle()

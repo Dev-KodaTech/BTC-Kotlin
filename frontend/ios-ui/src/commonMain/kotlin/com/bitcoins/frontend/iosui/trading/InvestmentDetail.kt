@@ -3,12 +3,14 @@ package com.bitcoins.frontend.iosui.trading
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,9 +24,12 @@ import com.bitcoins.frontend.core.components.ErrorNotice
 import com.bitcoins.frontend.core.components.LoadingState
 import com.bitcoins.frontend.core.components.PrimaryButton
 import com.bitcoins.frontend.core.components.StaleQuoteNotice
+import com.bitcoins.frontend.core.theme.BitcoinsExtraColors
 import com.bitcoins.frontend.iosui.common.BitcoinText
 import com.bitcoins.frontend.iosui.common.CurrencyText
 import com.bitcoins.frontend.iosui.common.DateTimeText
+import com.bitcoins.frontend.iosui.common.HeroValue
+import com.bitcoins.frontend.iosui.common.ReferenceLine
 import com.bitcoins.frontend.iosui.common.ValueLine
 import com.bitcoins.frontend.state.trading.PositionItem
 import com.bitcoins.frontend.state.trading.PositionValuation
@@ -78,17 +83,26 @@ private fun ColumnScope.InvestmentFields(
         PositionValuation.Unavailable -> ErrorNotice(NO_QUOTE)
         null -> Unit
     }
+    // Valor bruto atual em destaque e a variação logo abaixo; os demais campos em pares (canvas de design).
     BitcoinsCard {
-        ValueLine("Compra em") { DateTimeText(investment.purchasedAt) }
-        ValueLine("Valor investido") { CurrencyText(investment.investedAmount) }
-        ValueLine("Preço de compra") { CurrencyText(investment.purchasePrice) }
-        ValueLine("Quantidade") { BitcoinText(investment.btcQuantity) }
-        ValueLine("Variação") { Variation(investment.variation, investment.trend) }
-        ValueLine("Valor bruto atual") {
-            investment.currentGrossValue?.let { CurrencyText(it) } ?: Text(UNAVAILABLE)
+        HeroValue(
+            "Valor bruto atual",
+            support = { ValueLine("Variação") { Variation(investment.variation, investment.trend) } },
+        ) {
+            investment.currentGrossValue?.let { CurrencyText(it, style = MaterialTheme.typography.headlineLarge) }
+                ?: Text(UNAVAILABLE, style = MaterialTheme.typography.headlineLarge)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            ValueLine("Valor investido", modifier = Modifier.weight(1f)) { CurrencyText(investment.investedAmount) }
+            ValueLine("Quantidade", modifier = Modifier.weight(1f)) { BitcoinText(investment.btcQuantity) }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            ValueLine("Preço de compra", modifier = Modifier.weight(1f)) { CurrencyText(investment.purchasePrice) }
+            ValueLine("Compra em", modifier = Modifier.weight(1f)) { DateTimeText(investment.purchasedAt) }
         }
         if (valuation is PositionValuation.Quoted) {
-            ValueLine("Avaliado pela cotação de") { DateTimeText(valuation.quotedAt) }
+            ReferenceLine("Avaliado pela cotação de") { DateTimeText(valuation.quotedAt) }
         }
     }
     // A venda é por valor em reais sobre a posição inteira, liquidando do mais antigo (FIFO, 001).
@@ -97,7 +111,12 @@ private fun ColumnScope.InvestmentFields(
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    PrimaryButton(text = SELL, onClick = onSell, modifier = Modifier.fillMaxWidth())
+    PrimaryButton(
+        text = SELL,
+        onClick = onSell,
+        containerColor = BitcoinsExtraColors.current.sell,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 internal const val NOT_OPEN = "Este investimento não está mais aberto. Volte à posição para ver a lista atual."

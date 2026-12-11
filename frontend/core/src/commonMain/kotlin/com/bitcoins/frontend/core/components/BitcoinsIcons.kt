@@ -30,6 +30,10 @@ object BitcoinsIcons {
     val previousYear: ImageVector by lazy { strokeIcon("Ano anterior", "M12 6l-6 6 6 6M18 6l-6 6 6 6") }
     val nextYear: ImageVector by lazy { strokeIcon("Próximo ano", "M6 6l6 6-6 6M12 6l6 6-6 6") }
 
+    // Marca de concluído (resultado de operação) e selo de simulação (escudo).
+    val done: ImageVector by lazy { strokeIcon("Concluído", "M5 12l5 5L20 7") }
+    val shield: ImageVector by lazy { strokeIcon("Simulação", "M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z") }
+
     /** Seta subindo e descendo: ganho e perda distinguíveis sem cor, ao lado do sinal (FR-015). */
     val gain: ImageVector by lazy { strokeIcon("Ganho", "M4 17l6-6 4 4 6-6M14 9h6v6") }
     val loss: ImageVector by lazy { strokeIcon("Perda", "M4 7l6 6 4-4 6 6M14 15h6v-6") }

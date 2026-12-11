@@ -16,30 +16,31 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 /**
- * Paleta Material 3 clara do redesign "verde claro": fundo verde-acinzentado, cartões brancos com
- * contorno, verde-floresta como cor principal e menta no destaque.
+ * Paleta Material 3 clara do redesign "Opção A, fundo claro" (canvas de design de 10/12/2026): fundo
+ * verde-branco, cartões brancos com contorno, verde-floresta como cor principal (texto branco sobre
+ * ele) e menta suave nos contêineres de destaque.
  */
 internal val BitcoinsLightColors: ColorScheme =
     lightColorScheme(
-        primary = Color(0xFF1F5C45),
+        primary = Color(0xFF1E6B47),
         onPrimary = Color(0xFFFFFFFF),
-        primaryContainer = Color(0xFFA9EFCF),
+        primaryContainer = Color(0xFFD6F0E2),
         onPrimaryContainer = Color(0xFF0B2A1E),
         secondaryContainer = Color(0xFFDDF5E8),
         onSecondaryContainer = Color(0xFF123B2C),
-        background = Color(0xFFF3F7F4),
-        onBackground = Color(0xFF12261D),
+        background = Color(0xFFF2F6F3),
+        onBackground = Color(0xFF122018),
         surface = Color(0xFFFFFFFF),
-        onSurface = Color(0xFF12261D),
-        surfaceVariant = Color(0xFFE3ECE6),
-        onSurfaceVariant = Color(0xFF4B5F55),
+        onSurface = Color(0xFF122018),
+        surfaceVariant = Color(0xFFE6EEE9),
+        onSurfaceVariant = Color(0xFF536458),
         surfaceContainerLowest = Color(0xFFFFFFFF),
         surfaceContainerLow = Color(0xFFF7FAF8),
         surfaceContainer = Color(0xFFF1F5F2),
         surfaceContainerHigh = Color(0xFFEBF1ED),
         surfaceContainerHighest = Color(0xFFE5ECE7),
         outline = Color(0xFF7A8C82),
-        outlineVariant = Color(0xFFDCE7E0),
+        outlineVariant = Color(0xFFD9E5DD),
         error = Color(0xFFB3261E), // o padrão do Material 3, explícito para o ContrastTest
         errorContainer = Color(0xFFFFDAD6),
         onErrorContainer = Color(0xFF410002),

@@ -22,8 +22,16 @@ import com.bitcoins.frontend.iosui.common.OperationCallbacks
 import com.bitcoins.frontend.iosui.common.OperationForm
 import com.bitcoins.frontend.iosui.common.OperationKind
 import com.bitcoins.frontend.iosui.common.OperationScaffold
+import com.bitcoins.frontend.iosui.common.OperationSwitcher
+import com.bitcoins.frontend.iosui.common.OutcomeCard
+import com.bitcoins.frontend.iosui.common.QUOTE_MAY_CHANGE
+import com.bitcoins.frontend.iosui.common.ReferenceLine
 import com.bitcoins.frontend.iosui.common.RefreshOnTriggers
 import com.bitcoins.frontend.iosui.common.ValueLine
+import com.bitcoins.frontend.iosui.common.maxAmount
+import com.bitcoins.frontend.iosui.common.plusMax
+import com.bitcoins.frontend.iosui.common.quickAmounts
+import com.bitcoins.frontend.state.AmountMath
 import com.bitcoins.frontend.state.home.QuoteUiState
 import com.bitcoins.frontend.state.platform.Connectivity
 import com.bitcoins.frontend.state.platform.RefreshReason
@@ -32,13 +40,16 @@ import com.bitcoins.frontend.state.trading.SaleViewModel
 import kotlinx.coroutines.flow.Flow
 
 /**
- * Venda (US3 cenários 4, 5, 6 e 8): valor atual da posição e cotação de referência (com o aviso de
- * cotação defasada) e o fluxo comum de operação. Nada é estimado: a confirmação mostra a quantidade
- * vendida, o valor efetivamente resgatado (que pode ser alguns centavos menor que o pedido, FR-035) e
- * o reinvestimento residual, como a API os devolveu.
+ * Venda (US3 cenários 4, 5, 6 e 8): alternância Comprar | Vender, valor atual da posição e cotação
+ * de referência (com o aviso de cotação defasada), valores rápidos (com "Máx" = a posição inteira) e
+ * o fluxo comum de operação, com o valor em destaque e a quantidade aproximada de bitcoin pela
+ * cotação de referência. A estimativa é só orientação: a confirmação mostra a quantidade vendida, o valor
+ * efetivamente resgatado (que pode ser alguns centavos menor que o pedido, FR-035) e o
+ * reinvestimento residual, como a API os devolveu.
  *
  * [positionValue] é o valor bruto atual da posição já lida na aba (`null` sem cotação ou antes da
  * leitura). Depois da venda confirmada, [onBackToPosition] volta à lista, já atualizada.
+ * [onSwitchToPurchase] leva à compra, na aba Início (FR-006a).
  */
 @Composable
 fun SaleScreen(
@@ -48,6 +59,7 @@ fun SaleScreen(
     refreshTriggers: Flow<RefreshReason>,
     callbacks: OperationCallbacks,
     onBackToPosition: () -> Unit,
+    onSwitchToPurchase: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -70,10 +82,20 @@ fun SaleScreen(
         onAbandon = viewModel::abandon,
         callbacks = callbacks,
         modifier = modifier,
-        reference = {
-            PositionValueCard(positionValue)
-            ReferenceQuoteCard(state.quote)
+        quickAmounts = quickAmounts(QUICK_100, QUICK_500, QUICK_1000).plusMax(maxAmount(positionValue)),
+        switcher = {
+            OperationSwitcher(
+                current = OperationKind.SALE,
+                onSwitch = { onSwitchToPurchase() },
+                enabled = !state.submitting && !state.pendingRequest,
+            )
         },
+        question = "Quanto você quer resgatar?",
+        estimate = { neutral ->
+            (state.quote as? QuoteUiState.Available)?.let { AmountMath.bitcoinFor(neutral, it.buyPrice) }
+        },
+        footnote = QUOTE_MAY_CHANGE,
+        reference = { ReferenceCard(positionValue, state.quote) },
         confirmation = {
             state.confirmation?.let { SaleConfirmationCard(it) }
             OutlinedButton(onClick = onBackToPosition, modifier = Modifier.heightIn(min = MinTouchTarget)) {
@@ -84,32 +106,26 @@ fun SaleScreen(
 }
 
 @Composable
-private fun PositionValueCard(
+private fun ReferenceCard(
     positionValue: String?,
-    modifier: Modifier = Modifier,
-) {
-    BitcoinsCard(modifier = modifier, highlighted = true) {
-        CardTitle("Valor atual da posição")
-        positionValue?.let { CurrencyText(it, style = MaterialTheme.typography.headlineSmall) }
-            ?: Text(UNAVAILABLE)
-    }
-}
-
-@Composable
-private fun ReferenceQuoteCard(
     quote: QuoteUiState,
     modifier: Modifier = Modifier,
 ) {
     BitcoinsCard(modifier = modifier) {
-        CardTitle("Cotação de referência")
+        ReferenceLine("Valor atual da posição") {
+            positionValue?.let { CurrencyText(it, style = MaterialTheme.typography.titleMedium) }
+                ?: Text(UNAVAILABLE)
+        }
         when (quote) {
             QuoteUiState.Loading -> {
                 LoadingState()
             }
 
             is QuoteUiState.Available -> {
-                ValueLine("Você recebe ao vender") { CurrencyText(quote.buyPrice) }
-                ValueLine("Cotação de") { DateTimeText(quote.quotedAt) }
+                ReferenceLine("Você recebe por 1 BTC") {
+                    CurrencyText(quote.buyPrice, style = MaterialTheme.typography.titleMedium)
+                }
+                ReferenceLine("Cotação de") { DateTimeText(quote.quotedAt) }
                 if (quote.stale) StaleQuoteNotice(quote.quotedAt)
             }
 
@@ -125,8 +141,7 @@ private fun SaleConfirmationCard(
     confirmation: SaleConfirmation,
     modifier: Modifier = Modifier,
 ) {
-    BitcoinsCard(modifier = modifier) {
-        CardTitle(SALE_DONE)
+    OutcomeCard(SALE_DONE, modifier = modifier) {
         ValueLine("Valor pedido") { CurrencyText(confirmation.requestedAmount) }
         ValueLine("Valor resgatado") { CurrencyText(confirmation.redeemedAmount) }
         ValueLine("Quantidade vendida") { BitcoinText(confirmation.btcQuantitySold) }

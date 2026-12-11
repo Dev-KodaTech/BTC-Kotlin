@@ -26,8 +26,9 @@ import com.bitcoins.frontend.iosui.Tab
 
 /**
  * Moldura da área logada (FR-006a, FR-007): as quatro abas como barra inferior no iPhone e barra
- * lateral no iPad, trocando pela classe de largura (research.md R-04), e a barra de título com o
- * nome do cliente no topo de cada aba ou o voltar nos destinos empilhados. Fora da área logada
+ * lateral no iPad, trocando pela classe de largura (research.md R-04), e a barra com o voltar nos
+ * destinos empilhados (no topo de cada aba não há barra: o Início cumprimenta o cliente pelo nome e
+ * as outras abas têm o próprio título, como no canvas de design). Fora da área logada
  * ([destination] de login ou cadastro), nem abas nem barra aparecem, mas a estrutura é a mesma, para
  * o `NavHost` em [content] não ser recriado ao entrar ou sair.
  *
@@ -38,7 +39,6 @@ import com.bitcoins.frontend.iosui.Tab
 @Composable
 fun TabsShell(
     destination: NavDestination?,
-    customerName: String,
     operationInFlight: Boolean,
     onSelectTab: (Tab) -> Unit,
     onBack: () -> Unit,
@@ -70,12 +70,10 @@ fun TabsShell(
     ) {
         Scaffold(
             topBar = {
-                if (currentTab != null) {
+                if (currentTab != null && !currentTab.isTopOf(destination)) {
                     TopAppBar(
-                        title = { if (currentTab.isTopOf(destination)) Text(customerName) },
-                        navigationIcon = {
-                            if (!currentTab.isTopOf(destination)) BackButton(onBack, enabled = !operationInFlight)
-                        },
+                        title = {},
+                        navigationIcon = { BackButton(onBack, enabled = !operationInFlight) },
                     )
                 }
             },
