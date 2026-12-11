@@ -1,5 +1,6 @@
 package com.bitcoins.frontend.iosui.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -32,8 +34,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bitcoins.frontend.core.components.BitcoinsCard
@@ -209,37 +214,86 @@ private fun BalanceCards(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Comprar, Vender e Depositar numa linha, como no canvas "Botões da Home · iPhone 16e": os três com
+ * 52 de altura e cantos de 14; Comprar em verde, Vender e Depositar tonais, e Depositar só com o
+ * ícone (o VoiceOver lê "Depositar"), para a linha não quebrar com o texto maior do sistema. Nos
+ * tamanhos de acessibilidade, Comprar ocupa a linha inteira e Vender e Depositar descem (FR-013).
+ */
 @Composable
 private fun HomeActionsRow(
     actions: HomeActions,
     modifier: Modifier = Modifier,
 ) {
-    val sell = BitcoinsExtraColors.current.sell
-    // FlowRow: Comprar e Vender dividem a linha; Depositar desce de linha quando não cabe (FR-013).
-    FlowRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Button(
-            onClick = actions.onGoToPurchase,
-            modifier = Modifier.weight(1f).heightIn(min = MinTouchTarget),
-        ) {
-            ActionLabel("Comprar", BitcoinsIcons.purchase)
+    val purchase =
+        @Composable { rowModifier: Modifier ->
+            Button(
+                onClick = actions.onGoToPurchase,
+                shape = BitcoinsShapes.action,
+                contentPadding = ACTION_PADDING,
+                modifier = rowModifier.heightIn(min = ACTION_HEIGHT),
+            ) {
+                ActionLabel("Comprar", BitcoinsIcons.purchase)
+            }
         }
-        OutlinedButton(
-            onClick = actions.onGoToSale,
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = sell),
-            modifier = Modifier.weight(1f).heightIn(min = MinTouchTarget),
-        ) {
-            ActionLabel("Vender", BitcoinsIcons.sale)
+    val saleAndDeposit =
+        @Composable { saleModifier: Modifier ->
+            OutlinedButton(
+                onClick = actions.onGoToSale,
+                shape = BitcoinsShapes.action,
+                colors = tonalActionColors(),
+                border = tonalActionBorder(),
+                contentPadding = ACTION_PADDING,
+                modifier = saleModifier.heightIn(min = ACTION_HEIGHT),
+            ) {
+                ActionLabel("Vender", BitcoinsIcons.sale)
+            }
+            OutlinedButton(
+                onClick = actions.onGoToDeposit,
+                shape = BitcoinsShapes.action,
+                colors = tonalActionColors(),
+                border = tonalActionBorder(),
+                contentPadding = PaddingValues(0.dp),
+                modifier =
+                    Modifier
+                        .size(ACTION_HEIGHT)
+                        .semantics { contentDescription = DEPOSIT },
+            ) {
+                Icon(BitcoinsIcons.deposit, contentDescription = null)
+            }
         }
-        OutlinedButton(onClick = actions.onGoToDeposit, modifier = Modifier.heightIn(min = MinTouchTarget)) {
-            ActionLabel("Depositar", BitcoinsIcons.deposit)
+    if (LocalDensity.current.fontScale >= ACCESSIBILITY_FONT_SCALE) {
+        Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ACTION_GAP)) {
+            purchase(Modifier.fillMaxWidth())
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(ACTION_GAP),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                saleAndDeposit(Modifier.weight(1f))
+            }
+        }
+    } else {
+        Row(
+            modifier = modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(ACTION_GAP),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            purchase(Modifier.weight(1f))
+            saleAndDeposit(Modifier.weight(1f))
         }
     }
 }
+
+/** Fundo tonal de Vender e Depositar: o contêiner mais alto da superfície, com o texto da superfície. */
+@Composable
+private fun tonalActionColors() =
+    ButtonDefaults.outlinedButtonColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    )
+
+@Composable
+private fun tonalActionBorder() = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
 
 @Composable
 private fun ActionLabel(
@@ -247,8 +301,14 @@ private fun ActionLabel(
     icon: ImageVector,
 ) {
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null)
-        Text(text)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(ACTION_ICON))
+        Text(
+            text,
+            style = MaterialTheme.typography.titleMedium,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -366,3 +426,14 @@ private const val BITCOIN_SYMBOL = "₿"
 private const val BADGE_ICON = 16
 private const val MARK = 32
 private const val MAX_CONTENT_WIDTH = 720
+private const val DEPOSIT = "Depositar"
+private val ACTION_HEIGHT = 52.dp
+private val ACTION_GAP = 10.dp
+private val ACTION_ICON = 18.dp
+private val ACTION_PADDING = PaddingValues(horizontal = 12.dp)
+
+/**
+ * A partir daqui (o primeiro tamanho de acessibilidade do iOS, 28 de 17), Comprar desce para a
+ * linha inteira.
+ */
+private const val ACCESSIBILITY_FONT_SCALE = 1.6f

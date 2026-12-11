@@ -156,7 +156,8 @@ class Sc001FlowTest {
         verb: String,
         typed: String,
     ) {
-        onNodeWithText(verb).performClick()
+        // Depositar, no Início, é só ícone: achado pela descrição de acessibilidade.
+        onNode((hasText(verb) or hasContentDescription(verb)) and hasClickAction()).performClick()
         waitForIdle()
         onNodeWithTag(AMOUNT_FIELD_TAG).performTextInput(typed)
         onNodeWithTag(ADVANCE_TAG).performClick()

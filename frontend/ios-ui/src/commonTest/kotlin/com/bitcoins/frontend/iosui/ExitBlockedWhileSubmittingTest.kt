@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -36,7 +37,7 @@ class ExitBlockedWhileSubmittingTest {
             backend.signIn()
             waitForIdle()
 
-            onNodeWithText("Depositar").performClick()
+            onNodeWithContentDescription("Depositar").performClick()
             onNodeWithTag(AMOUNT_FIELD_TAG).performTextInput("1000")
             onNodeWithTag(ADVANCE_TAG).performClick()
             val answer = CompletableDeferred<Unit>()

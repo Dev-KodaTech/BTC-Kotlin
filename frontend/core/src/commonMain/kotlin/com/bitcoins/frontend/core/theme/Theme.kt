@@ -126,11 +126,12 @@ object BitcoinsExtraColors {
         get() = LocalExtraColors.current
 }
 
-/** Cartões de 16, campos de 12, item de menu de 10 e botões em pílula. */
+/** Cartões de 16, campos de 12, item de menu de 10, ações do Início de 14 e botões em pílula. */
 object BitcoinsShapes {
     val card = RoundedCornerShape(16.dp)
     val field = RoundedCornerShape(12.dp)
     val navItem = RoundedCornerShape(10.dp)
+    val action = RoundedCornerShape(14.dp)
     val highlightCard = RoundedCornerShape(28.dp)
     val pill = RoundedCornerShape(percent = 50)
 }

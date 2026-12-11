@@ -98,7 +98,7 @@ class StatementRereadTest {
 
     /** No Início: abre o depósito, digita o valor, avança e confirma na folha. */
     private fun ComposeUiTest.deposit(typed: String) {
-        onNodeWithText("Depositar").performClick()
+        onNodeWithContentDescription("Depositar").performClick()
         waitForIdle()
         onNodeWithTag(AMOUNT_FIELD_TAG).performTextInput(typed)
         onNodeWithTag(ADVANCE_TAG).performClick()

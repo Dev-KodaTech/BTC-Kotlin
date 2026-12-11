@@ -4,6 +4,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,7 +29,7 @@ class KeyboardDismissTest {
             backend.signIn()
             waitForIdle()
 
-            onNodeWithText("Depositar").performClick()
+            onNodeWithContentDescription("Depositar").performClick()
             waitForIdle()
             onNodeWithTag(AMOUNT_FIELD_TAG).performTextInput("1000")
             onNodeWithTag(AMOUNT_FIELD_TAG).assertIsFocused()

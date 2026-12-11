@@ -38,7 +38,7 @@ class UnconfirmedExitTest {
             setContent { TestHost { BitcoinsApp(backend.dependencies) } }
             backend.signIn()
             waitForIdle()
-            onNodeWithText("Depositar").performClick()
+            onNodeWithContentDescription("Depositar").performClick()
             onNodeWithTag(AMOUNT_FIELD_TAG).performTextInput("1000")
             onNodeWithTag(ADVANCE_TAG).performClick()
             backend.account.nextFailure = ApiResult.NetworkFailure(NetworkFailureCause.PLATFORM_UNAVAILABLE)
@@ -116,7 +116,7 @@ class UnconfirmedExitTest {
 
     /** No Início: abre o depósito, digita o valor, avança e confirma na folha. */
     private fun ComposeUiTest.deposit(typed: String) {
-        onNodeWithText("Depositar").performClick()
+        onNodeWithContentDescription("Depositar").performClick()
         waitForIdle()
         onNodeWithTag(AMOUNT_FIELD_TAG).performTextInput(typed)
         onNodeWithTag(ADVANCE_TAG).performClick()
