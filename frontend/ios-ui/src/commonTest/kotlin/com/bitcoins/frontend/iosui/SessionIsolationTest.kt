@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.bitcoins.shared.contracts.InvestmentResponse
@@ -35,8 +36,11 @@ class SessionIsolationTest {
 
             onNodeWithText("Início").performClick()
             waitForIdle()
-            onNodeWithText("Sair").performClick()
+            // "Sair" fica no fim do Início rolável: sem rolar, o toque cai fora da janela e não desloga.
+            onNodeWithText("Sair").performScrollTo().performClick()
             waitForIdle()
+            // O logout levou ao login (passagem nova): o isolamento abaixo depende dessa transição.
+            onNodeWithText(LOGIN_SUBTITLE).assertIsDisplayed()
 
             checkSecondCustomerSeesNothingOfTheFirst(backend)
         }
@@ -110,6 +114,7 @@ class SessionIsolationTest {
     }
 
     private companion object {
+        const val LOGIN_SUBTITLE = "Acesse sua conta para continuar."
         const val SECOND_CUSTOMER = "Bruno Lima"
         const val SECOND_EMAIL = "bruno@exemplo.com"
         const val DEPOSITED = "1234.56"
