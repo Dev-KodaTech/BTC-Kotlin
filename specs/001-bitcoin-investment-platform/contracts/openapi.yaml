@@ -1,0 +1,663 @@
+openapi: 3.1.0
+info:
+  title: Plataforma de Investimento em Bitcoin - API REST
+  version: 1.0.0
+  description: |
+    Contrato REST da feature 001-bitcoin-investment-platform.
+
+    Convenções:
+    - Valores em reais e quantidades de bitcoin trafegam como **string decimal neutra**
+      (ponto como separador, sem separador de milhar): `"1000.00"`, `"0.00100000"`.
+      Reais sempre com 2 casas; bitcoin sempre com 8 casas.
+    - Datas e horas em ISO-8601 com offset (`2026-12-07T14:30:00-03:00`). Datas civis
+      (filtro do extrato) em `YYYY-MM-DD`, interpretadas em America/Sao_Paulo.
+    - O cliente é sempre o do token (`sub` do JWT). Nenhuma rota recebe identificador de cliente
+      no corpo, na URL ou em query string.
+    - Mensagens de erro em português do Brasil; o campo `code` é estável e independente de idioma.
+    - Depósito, compra e venda exigem o cabeçalho `Idempotency-Key` (UUID gerado pelo cliente, um
+      por intenção de operação; FR-055). Repetir o pedido com a mesma chave, a mesma rota e o mesmo
+      valor devolve a resposta original (`201`, mesmo corpo, cabeçalho `Idempotent-Replayed: true`)
+      sem executar de novo. A chave vale por cliente e é lembrada por 24 horas; pedidos recusados
+      não a consomem. A comparação do valor é numérica (`"100"` e `"100.00"` são o mesmo valor).
+    - A tabela completa de códigos de erro está em `errors.md`.
+servers:
+  - url: /api/v1
+    description: Mesmo host do frontend, atrás do NGINX
+tags:
+  - name: identity
+  - name: account
+  - name: quotation
+  - name: trading
+security:
+  - bearerAuth: []
+
+paths:
+  /customers:
+    post:
+      tags: [identity]
+      operationId: registerCustomer
+      summary: Cadastra um cliente (FR-001 a FR-003)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterCustomerRequest' }
+      responses:
+        '201':
+          description: Cliente criado, com conta de saldo zero.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '409':
+          description: '`EMAIL_ALREADY_REGISTERED`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /auth/login:
+    post:
+      tags: [identity]
+      operationId: login
+      summary: Autentica e emite o token de acesso, válido por 2 horas (FR-004, FR-005)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Token emitido.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401':
+          description: '`INVALID_CREDENTIALS` (não revela se o email existe)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '429':
+          description: '`LOGIN_TEMPORARILY_BLOCKED` após 5 falhas em 15 minutos'
+          headers:
+            Retry-After:
+              description: Segundos até o fim do bloqueio.
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /account/balance:
+    get:
+      tags: [account]
+      operationId: getBalance
+      summary: Saldo disponível em reais (FR-015)
+      responses:
+        '200':
+          description: Saldo atual.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BalanceResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /account/deposits:
+    post:
+      tags: [account]
+      operationId: deposit
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      summary: Lança um depósito no saldo (FR-011 a FR-014)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AmountRequest' }
+      responses:
+        '201':
+          description: Depósito registrado; saldo já atualizado.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DepositResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/OperationInProgress' }
+        '422': { $ref: '#/components/responses/IdempotencyKeyReused' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /quotes/current:
+    get:
+      tags: [quotation]
+      operationId: getCurrentQuote
+      summary: Cotação atual, com cache compartilhado de até 30 segundos (FR-016 a FR-019)
+      responses:
+        '200':
+          description: |
+            Cotação da fonte. `stale: true` indica a última cotação conhecida, devolvida porque a
+            fonte está indisponível.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503':
+          description: '`QUOTE_UNAVAILABLE`: fonte indisponível e nenhuma cotação conhecida.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  /quotes/history:
+    get:
+      tags: [quotation]
+      operationId: getQuoteHistory
+      summary: Pontos de cotação das últimas 24 horas, em ordem cronológica (FR-046)
+      responses:
+        '200':
+          description: No máximo 144 pontos; marcas cuja coleta falhou ficam ausentes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuoteHistoryResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /investments/purchases:
+    post:
+      tags: [trading]
+      operationId: purchaseBitcoin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      summary: Compra bitcoin com o saldo, pela cotação ao vivo (FR-020 a FR-026)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AmountRequest' }
+      responses:
+        '201':
+          description: Compra executada; investimento criado.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PurchaseResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/OperationInProgress' }
+        '422':
+          description: '`INSUFFICIENT_BALANCE`, `AMOUNT_BELOW_MINIMUM_FRACTION` ou `IDEMPOTENCY_KEY_REUSED`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/QuoteOrServiceUnavailable' }
+
+  /investments/position:
+    get:
+      tags: [trading]
+      operationId: getPosition
+      summary: Investimentos abertos, do mais antigo para o mais recente (FR-027 a FR-029)
+      responses:
+        '200':
+          description: |
+            Posição avaliada pelo preço de compra da fonte. Quando `quote` é `null` (nunca houve
+            cotação), `variationPercent` e `currentGrossValue` vêm `null` em todos os itens.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PositionResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /investments/sales:
+    post:
+      tags: [trading]
+      operationId: sellBitcoin
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      summary: Resgata um valor em reais liquidando investimentos em FIFO (FR-030 a FR-037)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AmountRequest' }
+      responses:
+        '201':
+          description: |
+            Venda executada. `redeemedAmount` é o valor efetivamente creditado e pode ser alguns
+            centavos menor que `requestedAmount`.
+          headers:
+            Idempotent-Replayed:
+              $ref: '#/components/headers/IdempotentReplayed'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SaleResponse' }
+        '400': { $ref: '#/components/responses/ValidationFailed' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '409': { $ref: '#/components/responses/OperationInProgress' }
+        '422':
+          description: '`AMOUNT_EXCEEDS_POSITION`, `AMOUNT_BELOW_MINIMUM_FRACTION` ou `IDEMPOTENCY_KEY_REUSED`'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/QuoteOrServiceUnavailable' }
+
+  /statement:
+    get:
+      tags: [account]
+      operationId: getStatement
+      summary: Extrato paginado, da movimentação mais recente para a mais antiga (FR-038 a FR-040)
+      parameters:
+        - name: from
+          in: query
+          description: |
+            Data inicial (inclusive), America/Sao_Paulo. Sem `from` e sem `to`: últimos 90 dias.
+            Só `to` informado: sem limite inferior.
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          description: Data final (inclusive), America/Sao_Paulo. Ausente - hoje.
+          schema: { type: string, format: date }
+        - name: page
+          in: query
+          description: Índice da página, começando em 0.
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Página do extrato com o total de itens.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StatementResponse' }
+        '400':
+          description: '`VALIDATION_FAILED` (parâmetro malformado) ou `INVALID_PERIOD` (`from` posterior a `to`)'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+  /market/daily-volume:
+    get:
+      tags: [trading]
+      operationId: getDailyVolume
+      summary: Total comprado e vendido na plataforma no dia corrente (FR-041 a FR-043)
+      responses:
+        '200':
+          description: Totais do dia civil corrente em America/Sao_Paulo. Reinvestimentos não contam.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DailyVolumeResponse' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '503': { $ref: '#/components/responses/ServiceUnavailable' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT HS256 emitido em `/auth/login`. Expira em 2 horas. Sem refresh token.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: |
+        UUID gerado pelo cliente, um por intenção de operação (FR-055). Reenviado sem mudança ao
+        repetir um pedido cuja resposta não chegou; novo a cada nova operação. Ausente ou fora do
+        formato: `400 VALIDATION_FAILED` com `fields[].field = "Idempotency-Key"`.
+      schema: { type: string, format: uuid }
+      example: 6f9c2b1e-8d4a-4c3b-9e2f-1a7d5c0b3e84
+
+  headers:
+    IdempotentReplayed:
+      description: |
+        `true` quando a resposta é a do pedido original com a mesma `Idempotency-Key`, devolvida sem
+        executar a operação de novo; ausente na primeira execução.
+      schema: { type: string, enum: ['true'] }
+
+  responses:
+    ValidationFailed:
+      description: '`VALIDATION_FAILED` (com `fields`) ou `MALFORMED_REQUEST` (corpo ilegível)'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+          example:
+            code: VALIDATION_FAILED
+            message: Há campos inválidos na requisição.
+            fields:
+              - field: amount
+                code: AMOUNT_TOO_MANY_DECIMALS
+                message: O valor deve ter no máximo 2 casas decimais.
+            requestId: 5f1c0e9a7b2d4c3e
+    Unauthenticated:
+      description: '`UNAUTHENTICATED`: token ausente, inválido ou expirado'
+      headers:
+        WWW-Authenticate:
+          schema: { type: string, example: Bearer }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    OperationInProgress:
+      description: |
+        `OPERATION_IN_PROGRESS`: outra operação do mesmo cliente não liberou a conta a tempo, ou o
+        pedido original com a mesma `Idempotency-Key` ainda está em andamento; nada foi alterado
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    ServiceUnavailable:
+      description: '`SERVICE_UNAVAILABLE`: dependência interna indisponível; nada foi alterado'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    QuoteOrServiceUnavailable:
+      description: '`QUOTE_UNAVAILABLE` (a fonte não respondeu com cotação válida; a operação nunca usa cotação defasada) ou `SERVICE_UNAVAILABLE`'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    IdempotencyKeyReused:
+      description: '`IDEMPOTENCY_KEY_REUSED`: a `Idempotency-Key` já foi usada pelo cliente em outra rota ou com outro valor; nada foi alterado'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+    InternalError:
+      description: '`INTERNAL_ERROR`: falha inesperada'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
+
+  schemas:
+    BrlAmount:
+      type: string
+      pattern: '^\d+\.\d{2}$'
+      description: Valor em reais com exatamente 2 casas decimais.
+      example: '1000.00'
+    BtcAmount:
+      type: string
+      pattern: '^\d+\.\d{8}$'
+      description: Quantidade de bitcoin com exatamente 8 casas decimais.
+      example: '0.00100000'
+    Percent:
+      type: string
+      pattern: '^-?\d+\.\d{2}$'
+      description: Percentual com 2 casas decimais, com sinal quando negativo.
+      example: '-10.00'
+
+    RegisterCustomerRequest:
+      type: object
+      required: [name, email, password]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        email: { type: string, format: email, maxLength: 254 }
+        password: { type: string, minLength: 8, maxLength: 128, writeOnly: true }
+    CustomerResponse:
+      type: object
+      required: [id, name, email, registeredAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string, description: Email normalizado em minúsculas. }
+        registeredAt: { type: string, format: date-time }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, writeOnly: true }
+    LoginResponse:
+      type: object
+      required: [accessToken, tokenType, expiresAt, customerName]
+      properties:
+        accessToken: { type: string }
+        tokenType: { type: string, const: Bearer }
+        expiresAt: { type: string, format: date-time, description: Instante de expiração do token. }
+        customerName: { type: string }
+
+    AmountRequest:
+      type: object
+      required: [amount]
+      properties:
+        amount:
+          type: string
+          description: |
+            Valor em reais como string decimal neutra: positivo, com até 2 casas decimais e no
+            máximo 10000000.00. Aceita `"500"`, `"500.5"` e `"500.50"`.
+
+            Não há `pattern` no schema porque cada violação tem código próprio, avaliado nesta
+            ordem (a primeira que falhar é a devolvida): `REQUIRED`, `INVALID_AMOUNT_FORMAT`
+            (não é decimal com ponto), `AMOUNT_NOT_POSITIVE`, `AMOUNT_TOO_MANY_DECIMALS`,
+            `AMOUNT_ABOVE_LIMIT`.
+          example: '500.00'
+
+    BalanceResponse:
+      type: object
+      required: [balance]
+      properties:
+        balance: { $ref: '#/components/schemas/BrlAmount' }
+
+    DepositResponse:
+      type: object
+      required: [operationId, amount, balance, occurredAt]
+      properties:
+        operationId: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/BrlAmount' }
+        balance: { $ref: '#/components/schemas/BrlAmount' }
+        occurredAt: { type: string, format: date-time }
+
+    QuoteResponse:
+      type: object
+      required: [buyPrice, sellPrice, quotedAt, stale]
+      properties:
+        buyPrice:
+          allOf: [{ $ref: '#/components/schemas/BrlAmount' }]
+          description: Preço pelo qual a fonte compra (o cliente recebe ao vender).
+        sellPrice:
+          allOf: [{ $ref: '#/components/schemas/BrlAmount' }]
+          description: Preço pelo qual a fonte vende (o cliente paga ao comprar).
+        quotedAt: { type: string, format: date-time }
+        stale: { type: boolean, description: '`true` quando é a última cotação conhecida e pode estar defasada.' }
+
+    QuoteHistoryResponse:
+      type: object
+      required: [points]
+      properties:
+        points:
+          type: array
+          maxItems: 144
+          items:
+            type: object
+            required: [markAt, buyPrice, sellPrice]
+            properties:
+              markAt: { type: string, format: date-time, description: Marca de 10 minutos. }
+              buyPrice: { $ref: '#/components/schemas/BrlAmount' }
+              sellPrice: { $ref: '#/components/schemas/BrlAmount' }
+
+    PurchaseResponse:
+      type: object
+      required: [operationId, investmentId, investedAmount, btcQuantity, price, balance, occurredAt]
+      properties:
+        operationId: { type: string, format: uuid }
+        investmentId: { type: string, format: uuid }
+        investedAmount: { $ref: '#/components/schemas/BrlAmount' }
+        btcQuantity: { $ref: '#/components/schemas/BtcAmount' }
+        price:
+          allOf: [{ $ref: '#/components/schemas/BrlAmount' }]
+          description: Preço de venda da fonte usado na compra.
+        balance: { $ref: '#/components/schemas/BrlAmount' }
+        occurredAt: { type: string, format: date-time }
+
+    PositionResponse:
+      type: object
+      required: [quote, investments]
+      properties:
+        quote:
+          description: Cotação usada na avaliação; `null` se nunca houve cotação.
+          oneOf:
+            - { $ref: '#/components/schemas/QuoteResponse' }
+            - { type: 'null' }
+        investments:
+          type: array
+          items: { $ref: '#/components/schemas/InvestmentResponse' }
+    InvestmentResponse:
+      type: object
+      required: [id, purchasedAt, investedAmount, purchasePrice, btcQuantity, variationPercent, currentGrossValue]
+      properties:
+        id: { type: string, format: uuid }
+        purchasedAt: { type: string, format: date-time, description: Data de compra original. }
+        investedAmount: { $ref: '#/components/schemas/BrlAmount' }
+        purchasePrice: { $ref: '#/components/schemas/BrlAmount' }
+        btcQuantity: { $ref: '#/components/schemas/BtcAmount' }
+        variationPercent:
+          oneOf: [{ $ref: '#/components/schemas/Percent' }, { type: 'null' }]
+        currentGrossValue:
+          oneOf: [{ $ref: '#/components/schemas/BrlAmount' }, { type: 'null' }]
+
+    SaleResponse:
+      type: object
+      required: [operationId, requestedAmount, redeemedAmount, btcQuantitySold, price, balance, occurredAt, redemptions, reinvestment]
+      properties:
+        operationId: { type: string, format: uuid }
+        requestedAmount: { $ref: '#/components/schemas/BrlAmount' }
+        redeemedAmount: { $ref: '#/components/schemas/BrlAmount' }
+        btcQuantitySold: { $ref: '#/components/schemas/BtcAmount' }
+        price:
+          allOf: [{ $ref: '#/components/schemas/BrlAmount' }]
+          description: Preço de compra da fonte usado na venda.
+        balance: { $ref: '#/components/schemas/BrlAmount' }
+        occurredAt: { type: string, format: date-time }
+        redemptions:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [investmentId, btcQuantity, amount]
+            properties:
+              investmentId: { type: string, format: uuid }
+              btcQuantity: { $ref: '#/components/schemas/BtcAmount' }
+              amount: { $ref: '#/components/schemas/BrlAmount' }
+        reinvestment:
+          description: Presente quando a última parcela foi liquidada só em parte e sobrou bitcoin.
+          oneOf:
+            - type: object
+              required: [investmentId, sourceInvestmentId, btcQuantity, investedAmount, purchasePrice, purchasedAt]
+              properties:
+                investmentId: { type: string, format: uuid }
+                sourceInvestmentId: { type: string, format: uuid }
+                btcQuantity: { $ref: '#/components/schemas/BtcAmount' }
+                investedAmount: { $ref: '#/components/schemas/BrlAmount' }
+                purchasePrice: { $ref: '#/components/schemas/BrlAmount' }
+                purchasedAt: { type: string, format: date-time }
+            - { type: 'null' }
+
+    StatementResponse:
+      type: object
+      required: [items, page, size, totalItems, totalPages]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/LedgerEntryResponse' }
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, maximum: 100 }
+        totalItems: { type: integer, format: int64, minimum: 0 }
+        totalPages: { type: integer, minimum: 0, description: 'Demais páginas: `page` de 1 até `totalPages - 1`.' }
+    LedgerEntryResponse:
+      type: object
+      required: [id, type, occurredAt, operationId, brlAmount, btcQuantity, price, investmentId, sourceInvestmentId]
+      properties:
+        id: { type: string, format: uuid }
+        type: { type: string, enum: [DEPOSIT, PURCHASE, REDEMPTION, REINVESTMENT] }
+        occurredAt: { type: string, format: date-time }
+        operationId: { type: string, format: uuid, description: Igual em todos os lançamentos da mesma operação. }
+        brlAmount: { $ref: '#/components/schemas/BrlAmount' }
+        btcQuantity:
+          description: '`null` em DEPOSIT.'
+          oneOf: [{ $ref: '#/components/schemas/BtcAmount' }, { type: 'null' }]
+        price:
+          description: Cotação usada (PURCHASE, REDEMPTION) ou preço original (REINVESTMENT); `null` em DEPOSIT.
+          oneOf: [{ $ref: '#/components/schemas/BrlAmount' }, { type: 'null' }]
+        investmentId:
+          description: '`null` em DEPOSIT.'
+          oneOf: [{ type: string, format: uuid }, { type: 'null' }]
+        sourceInvestmentId:
+          description: Investimento de origem; preenchido apenas em REINVESTMENT.
+          oneOf: [{ type: string, format: uuid }, { type: 'null' }]
+
+    DailyVolumeResponse:
+      type: object
+      required: [date, boughtBtc, soldBtc]
+      properties:
+        date: { type: string, format: date, description: Dia civil em America/Sao_Paulo. }
+        boughtBtc: { $ref: '#/components/schemas/BtcAmount' }
+        soldBtc: { $ref: '#/components/schemas/BtcAmount' }
+
+    ErrorResponse:
+      type: object
+      required: [code, message, fields, requestId]
+      properties:
+        code:
+          type: string
+          enum:
+            - VALIDATION_FAILED
+            - MALFORMED_REQUEST
+            - INVALID_PERIOD
+            - UNAUTHENTICATED
+            - INVALID_CREDENTIALS
+            - LOGIN_TEMPORARILY_BLOCKED
+            - EMAIL_ALREADY_REGISTERED
+            - INSUFFICIENT_BALANCE
+            - AMOUNT_BELOW_MINIMUM_FRACTION
+            - AMOUNT_EXCEEDS_POSITION
+            - OPERATION_IN_PROGRESS
+            - IDEMPOTENCY_KEY_REUSED
+            - QUOTE_UNAVAILABLE
+            - SERVICE_UNAVAILABLE
+            - NOT_FOUND
+            - METHOD_NOT_ALLOWED
+            - UNSUPPORTED_MEDIA_TYPE
+            - INTERNAL_ERROR
+        message: { type: string, description: Causa em português do Brasil. }
+        fields:
+          type: array
+          description: Preenchido apenas em `VALIDATION_FAILED`; vazio nos demais.
+          items:
+            type: object
+            required: [field, code, message]
+            properties:
+              field: { type: string, example: amount }
+              code:
+                type: string
+                enum:
+                  - REQUIRED
+                  - TOO_LONG
+                  - INVALID_EMAIL
+                  - PASSWORD_TOO_SHORT
+                  - INVALID_AMOUNT_FORMAT
+                  - AMOUNT_NOT_POSITIVE
+                  - AMOUNT_TOO_MANY_DECIMALS
+                  - AMOUNT_ABOVE_LIMIT
+                  - INVALID_DATE
+                  - INVALID_PAGE
+                  - INVALID_PAGE_SIZE
+                  - INVALID_IDEMPOTENCY_KEY
+              message: { type: string }
+        requestId: { type: string, description: 'Identificador da requisição, o mesmo dos logs.' }
