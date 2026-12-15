@@ -32,3 +32,9 @@ frontend/iosApp/Configuration/Local.xcconfig
 xcuserdata/
 *.xcuserstate
 DerivedData/
+
+.claude
+.specify
+/docs
+/specs
+Claude.md
